@@ -686,6 +686,13 @@ function createWorld(scene, opts = {}) {
     out.push(mk(5, 0.35, 305, 0.42, 0.55));
     out.push(mk(9, 2.35, 268, 0.55, -0.75));
     out.push(mk(13, 4.15, 240, 0.38, 0.9));
+    // entry avenue: straight-ish run from the gate out into the meadow
+    const entry = [];
+    for (let i = 0; i < 24; i++) {
+      const t = i / 23;
+      entry.push(new THREE.Vector2(Math.sin(t * 5.5) * 3.5 * t, 30 - 150 * t));
+    }
+    out.push(entry);
     return out;
   })();
   function landPathDist(x, z) {
@@ -808,6 +815,105 @@ function createWorld(scene, opts = {}) {
       rockMats.push({ pos: new THREE.Vector3(px, py - 0.15, pz), scale: 0.6 + rnd() * 1.8, rot: rnd() * TAU });
     }
   }
+
+  // ---------- the gate: the way into the world ----------
+  const GATE = { x: 0, z: -9, w: 4.4, h: 6.8 };
+  function buildGate() {
+    const g = new THREE.Group();
+    const baseY = mainlandHeight(GATE.x, GATE.z);
+    g.position.set(GATE.x, baseY, GATE.z);
+    const stoneTex = (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#cfc6b2'; ctx.fillRect(0, 0, 128, 128);
+      const rr = mulberry32(4141);
+      for (let i = 0; i < 220; i++) {
+        const x = rr() * 128, y = rr() * 128, r = 2 + rr() * 11;
+        const dark = rr() < 0.55;
+        const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, dark ? 'rgba(120,110,92,.5)' : 'rgba(255,252,238,.45)');
+        gr.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.284); ctx.fill();
+      }
+      for (let i = 0; i < 40; i++) {
+        ctx.strokeStyle = 'rgba(110,100,84,.22)';
+        ctx.lineWidth = 0.6 + rr();
+        ctx.beginPath();
+        const x = rr() * 128, y = rr() * 128;
+        ctx.moveTo(x, y); ctx.lineTo(x + (rr() - 0.5) * 40, y + (rr() - 0.5) * 40);
+        ctx.stroke();
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    })();
+    const matStone = new THREE.MeshStandardMaterial({ color: 0xcfc6b2, map: stoneTex, roughness: 0.9, metalness: 0 });
+    const matStoneDark = new THREE.MeshStandardMaterial({ color: 0xa89d88, map: stoneTex, roughness: 0.93, metalness: 0 });
+    const matRune = new THREE.MeshBasicMaterial({ color: 0xffe3a8, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+
+    for (const side of [-1, 1]) {
+      const px = side * GATE.w;
+      // plinth
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.85, 0.7, 12), matStoneDark);
+      plinth.position.set(px, 0.35, 0);
+      plinth.castShadow = true; plinth.receiveShadow = true;
+      g.add(plinth);
+      // pillar
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 1.05, GATE.h, 10), matStone);
+      pillar.position.set(px, GATE.h * 0.5 + 0.6, 0);
+      pillar.castShadow = true; pillar.receiveShadow = true;
+      g.add(pillar);
+      // capital
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.6, 2.1), matStoneDark);
+      cap.position.set(px, GATE.h + 0.9, 0);
+      cap.castShadow = true; cap.receiveShadow = true;
+      g.add(cap);
+      // carved light lines up the pillar
+      for (let i = 0; i < 4; i++) {
+        const rune = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.9), matRune);
+        rune.position.set(px - side * 0.86, 1.6 + i * 1.55, 0.02);
+        rune.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+        g.add(rune);
+      }
+      // flanking stones
+      const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.9, 1), matStoneDark);
+      rock.position.set(px + side * 2.1, 0.35, 1.2);
+      rock.scale.set(1, 0.7, 1);
+      rock.rotation.y = side * 1.1;
+      rock.castShadow = true;
+      g.add(rock);
+    }
+    // arch
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(GATE.w, 0.62, 8, 26, Math.PI), matStone);
+    arch.position.set(0, GATE.h + 0.9, 0);
+    arch.castShadow = true; arch.receiveShadow = true;
+    g.add(arch);
+    // keystone
+    const key = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.4), matStoneDark);
+    key.position.set(0, GATE.h + 0.9 + GATE.w, 0);
+    key.rotation.z = Math.PI / 4;
+    key.castShadow = true;
+    g.add(key);
+    // the light in the doorway
+    const veil = new THREE.Mesh(
+      new THREE.PlaneGeometry(GATE.w * 2 - 1.2, GATE.h + 1.2),
+      new THREE.MeshBasicMaterial({ map: glowTex, color: 0xd8f2ff, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    veil.position.set(0, (GATE.h + 1.2) * 0.5 + 0.6, 0);
+    g.add(veil);
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffe9bd, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
+    core.position.set(0, GATE.h * 0.55, 0);
+    core.scale.setScalar(7.5);
+    g.add(core);
+    // worn stone threshold
+    const step = new THREE.Mesh(new THREE.CylinderGeometry(GATE.w + 1.6, GATE.w + 2.2, 0.28, 24), matStoneDark);
+    step.position.set(0, 0.06, 0);
+    step.scale.set(1, 1, 0.42);
+    step.receiveShadow = true;
+    g.add(step);
+    return g;
+  }
+  group.add(buildGate());
 
   function hillsAt(island, x, z) {
     const amp = island.r * (island.r > 30 ? 0.10 : 0.08);

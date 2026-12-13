@@ -375,7 +375,8 @@ const ISLANDS = [
   { x: 34,   z: -222, y: 100, r: 14, seed: 20, trees: 7,  glow: 1, name: 'جزيرة السلّم' },
   { x: -44,  z: -226, y: 114, r: 15, seed: 21, trees: 8,  glow: 1, name: 'جزيرة النور' },
   { x: 2,    z: -140, y: 34,  r: 6,  seed: 22, trees: 1,  glow: 0, name: 'صخرة' },
-  { x: -4,   z: -198, y: 88,  r: 7,  seed: 23, trees: 1,  glow: 0, name: 'صخرة' }
+  { x: -4,   z: -198, y: 88,  r: 7,  seed: 23, trees: 1,  glow: 0, name: 'صخرة' },
+  { x: 0,    z: -262, y: 150, r: 34, seed: 555, trees: 14, glow: 2, capScale: 0.012, name: 'المزار' }
 ];
 
 const SHRINE = { x: 0, y: 150, z: -262, r: 34 };
@@ -816,32 +817,24 @@ function createWorld(scene, opts = {}) {
   shrineGroup.position.set(SHRINE.x, SHRINE.y, SHRINE.z);
   group.add(shrineGroup);
 
-  const shrineIsland = { ...SHRINE, capScale: 0.025, groundY: SHRINE.y, depth: 40, name: 'المزار' };
-  islands.push(shrineIsland);
-  {
-    const { pts } = islandProfile(SHRINE.r, 555);
-    const rock = new THREE.Mesh(new THREE.LatheGeometry(pts, 20), matRock);
-    rock.castShadow = true; rock.receiveShadow = true;
-    shrineGroup.add(rock);
-    shrineGroup.add(buildCap(shrineIsland, 0.025, true));
-  }
+  const shrineIsland = islands.find(i => i.name === 'المزار');
 
   // temple
   const temple = new THREE.Group();
   temple.position.y = 0.4;
   shrineGroup.add(temple);
 
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(15, 16.5, 2.4, 28), matStone);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 13, 2.2, 28), matStone);
   base.position.y = 0.6; base.receiveShadow = true; base.castShadow = true;
   temple.add(base);
-  const base2 = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 11.5, 1.6, 24), matStoneWarm);
+  const base2 = new THREE.Mesh(new THREE.CylinderGeometry(8.4, 9.4, 1.5, 24), matStoneWarm);
   base2.position.y = 2.4; base2.receiveShadow = true; base2.castShadow = true;
   temple.add(base2);
   const stairMat = matStone;
   for (let i = 0; i < 5; i++) {
     const w = 9 + i * 1.6;
     const st = new THREE.Mesh(new THREE.BoxGeometry(w, 0.55, 1.5), stairMat);
-    st.position.set(0, 0.3 + i * 0.52, 15 - i * 1.5);
+    st.position.set(0, 0.3 + i * 0.52, 13.5 - i * 1.4);
     st.receiveShadow = true; st.castShadow = true;
     temple.add(st);
   }
@@ -2239,7 +2232,8 @@ if (q.has('y')) {
 if (q.has('carried')) P.carried = clamp(parseInt(q.get('carried')) || 0, 0, 99);
 if (q.has('tp')) {
   const t = q.get('tp');
-  if (t === 'shrine') { P.pos.set(world.SHRINE.x, world.SHRINE.y + 2.6, world.SHRINE.z + 9); P.vel.set(0, 0, 0); P.grounded = true; }
+  if (t === 'shrine') { P.pos.set(world.SHRINE.x + 2, world.SHRINE.y + 3, world.SHRINE.z + 30); P.vel.set(0, 0, 0); P.grounded = false; }
+  if (t === 'shrinein') { P.pos.set(world.SHRINE.x, world.SHRINE.y + 2.2, world.SHRINE.z + 20); P.vel.set(0, 0, 0); P.grounded = true; }
   if (t === 'island2') { P.pos.set(76, 20, -44); P.grounded = false; }
   cam.target.copy(P.pos);
 }

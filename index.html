@@ -389,7 +389,7 @@ const BEACON_ISLAND_NAMES = ['الجزيرة الشرقية', 'الجزيرة ا
 const BEACON_CLEAR = 16;
 
 // island top: a flattened hemisphere; the same numbers drive visuals and collision
-const CAP = { rMult: 1.035, yScale: 0.26, base: 0.02 };
+const CAP = { rMult: 0.94, yScale: 0.26, base: 0.02 };
 
 const SKY_TOP = new THREE.Color('#2f74d8');
 const SKY_MID = new THREE.Color('#8fc8f4');
@@ -617,7 +617,7 @@ function createWorld(scene, opts = {}) {
     const rnd = mulberry32(seed);
     const pts = [];
     const steps = 12;
-    const depth = r * (0.42 + rnd() * 0.62);
+    const depth = r * (1.15 + rnd() * 0.95);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       let rad;
@@ -653,12 +653,7 @@ function createWorld(scene, opts = {}) {
     group.add(cap);
 
     // turf rolling over the edge of the rock: a thin grassy lip, then a darker soil band
-    // thin turf skirt tucked under the grass edge so the grass reads as overhanging the rock
-    const lipR = data.r * CAP.rMult;
-    const lip = new THREE.Mesh(new THREE.CylinderGeometry(lipR * 0.999, lipR * 0.965, 0.26, 30, 1, true), matGrassLip);
-    lip.position.set(data.x, data.y + CAP.base - 0.12, data.z);
-    lip.receiveShadow = true;
-    group.add(lip);
+
 
     // scatter props
     const rnd = mulberry32(data.seed * 31 + 7);
@@ -928,15 +923,29 @@ function createWorld(scene, opts = {}) {
     key.castShadow = true;
     g.add(key);
     // the light in the doorway
+    // the light in the doorway: a hazy veil plus three layered glows, so it has depth
     const veil = new THREE.Mesh(
-      new THREE.PlaneGeometry(GATE.w * 2 - 1.2, GATE.h + 1.2),
-      new THREE.MeshBasicMaterial({ map: glowTex, color: 0xd8f2ff, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    veil.position.set(0, (GATE.h + 1.2) * 0.5 + 0.6, 0);
+      new THREE.PlaneGeometry(GATE.w * 2 - 1.0, GATE.h + 1.0),
+      new THREE.MeshBasicMaterial({ map: glowTex, color: 0xcfe9ff, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    veil.position.set(0, (GATE.h + 1.0) * 0.5 + 0.6, -0.35);
     g.add(veil);
-    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffe9bd, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
-    core.position.set(0, GATE.h * 0.55, 0);
-    core.scale.setScalar(7.5);
-    g.add(core);
+    const veil2 = veil.clone();
+    veil2.material = veil.material.clone();
+    veil2.material.opacity = 0.07;
+    veil2.position.z = 0.45;
+    veil2.scale.set(0.92, 0.95, 1);
+    g.add(veil2);
+    const glows = [
+      { color: 0xfff4d6, opacity: 0.50, scale: 3.2, z: 0.1 },
+      { color: 0xffdfa4, opacity: 0.24, scale: 8.0, z: -0.1 },
+      { color: 0xbfe4ff, opacity: 0.13, scale: 15.0, z: -0.6 }
+    ];
+    for (const gl of glows) {
+      const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: gl.color, transparent: true, opacity: gl.opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
+      spr.position.set(0, GATE.h * 0.52, gl.z);
+      spr.scale.setScalar(gl.scale);
+      g.add(spr);
+    }
     // worn stone threshold
     const step = new THREE.Mesh(new THREE.CylinderGeometry(GATE.w + 1.6, GATE.w + 2.2, 0.28, 24), matStoneDark);
     step.position.set(0, 0.06, 0);
@@ -1046,7 +1055,7 @@ function createWorld(scene, opts = {}) {
         tmp.lerp(cDirt, k * 0.88);
       }
       const rim = Math.hypot(x - island.x, z - island.z) / R;
-      tmp.multiplyScalar(1 - Math.pow(rim, 6) * 0.2);
+      tmp.multiplyScalar(1 - Math.pow(rim, 3.2) * 0.42);
       col.push(tmp.r, tmp.g, tmp.b);
     };
 
@@ -1963,17 +1972,37 @@ class SkyChild {
     const limbMat = std(0x262b3a, { roughness: 0.9 });
     const trimMat = std(0x323a4f, { roughness: 0.85 });
 
-    // torso
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.42, 6, 16), bodyMat);
-    torso.position.y = 0.82;
+    // ---- torso + robe: one lathed profile so the silhouette is human ----
+    // shoulders wider than the chest, a real waist, then a robe that falls
+    // from the hips in a soft A-line instead of a straight-sided box.
+    const prof = [
+      [0.000, 1.185], [0.085, 1.170], [0.140, 1.130], [0.185, 1.090],
+      [0.235, 1.045], [0.240, 1.005], [0.222, 0.960], [0.198, 0.910],
+      [0.176, 0.862], [0.172, 0.828], [0.196, 0.788], [0.212, 0.752],
+      [0.222, 0.700], [0.238, 0.632], [0.254, 0.560], [0.270, 0.486],
+      [0.284, 0.424], [0.290, 0.386], [0.278, 0.368], [0.000, 0.362]
+    ];
+    const torso = new THREE.Mesh(
+      new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 28), bodyMat);
+    torso.scale.z = 0.80;
     torso.castShadow = true;
     this.body.add(torso);
 
-    // tunic / skirt
-    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.30, 0.30, 14, 1, true), bodyMat);
-    skirt.position.y = 0.70;
-    skirt.castShadow = true;
-    this.body.add(skirt);
+    // hem band on the robe so the flare reads as cloth with a finished edge
+    const hemBand = new THREE.Mesh(new THREE.TorusGeometry(0.286, 0.022, 8, 30), trimMat);
+    hemBand.position.y = 0.392;
+    hemBand.rotation.x = Math.PI / 2;
+    hemBand.scale.z = 0.80;
+    this.body.add(hemBand);
+
+    // shoulder caps so the top of the robe reads as shoulders, not a box edge
+    for (const s of [-1, 1]) {
+      const delt = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 10), bodyMat);
+      delt.position.set(0.196 * s, 1.038, 0);
+      delt.scale.set(1.0, 0.92, 0.86);
+      delt.castShadow = true;
+      this.body.add(delt);
+    }
 
     // neck + head
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.12, 8), limbMat);
@@ -2042,7 +2071,7 @@ class SkyChild {
     this.arms = [];
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(0.285 * s, 1.02, 0);
+      pivot.position.set(0.238 * s, 1.012, 0);
       const m = new THREE.Mesh(armGeo, limbMat);
       m.position.y = -0.21;
       m.castShadow = true;
@@ -2077,13 +2106,14 @@ class SkyChild {
 
     // sash at the waist
     const sashMat = std(0xb9543a, { roughness: 0.8, emissive: 0x2a0b05, emissiveIntensity: 0.25 });
-    const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.285, 0.30, 0.11, 16, 1, true), sashMat);
-    sash.position.y = 0.80;
+    const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.186, 0.196, 0.085, 18, 1, true), sashMat);
+    sash.position.y = 0.812;
+    sash.scale.z = 0.80;
     this.body.add(sash);
 
     // ---- cape: a real cloth sheet hanging from the shoulders ----
-    this.capeCols = 7;
-    this.capeRows = 9;
+    this.capeCols = 11;
+    this.capeRows = 11;
     const cCols = this.capeCols, cRows = this.capeRows;
     const capeGeo = new THREE.BufferGeometry();
     const cpos = new Float32Array(cCols * cRows * 3);
@@ -2112,7 +2142,7 @@ class SkyChild {
     // clasp at the shoulders
     const claspMat = std(0xd8c38a, { roughness: 0.5, metalness: 0.3 });
     const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), claspMat);
-    clasp.position.set(0, 1.16, 0.02);
+    clasp.position.set(0, 1.135, 0.02);
     clasp.scale.set(1.4, 0.7, 0.8);
     this.body.add(clasp);
 
@@ -2301,17 +2331,17 @@ class SkyChild {
     const anchorZ = 1.14 * Math.sin(leanC);
     for (let r = 0; r < this.capeRows; r++) {
       const v = r / (this.capeRows - 1);
-      const spread = 0.24 + v * 0.19;
-      const back = 0.14 + v * (0.18 + run * 0.5 + flow * 1.05);
-      const drop = v * (0.98 - flow * 0.35) * (1 - run * 0.12);
+      const spread = 0.122 + v * v * 0.30 + v * 0.135;
+      const back = 0.098 + v * (0.150 + run * 0.5 + flow * 1.05);
+      const drop = v * (0.70 - flow * 0.26) * (1 - run * 0.12);
       const flutter = Math.sin(this.capePhase + v * 4.2) * (0.03 + run * 0.06 + flow * 0.13) * v;
       for (let c = 0; c < this.capeCols; c++) {
         const u = (c / (this.capeCols - 1)) * 2 - 1;
         const wave = Math.sin(this.capePhase * 1.15 + v * 5.0 + u * 1.6) * (0.025 + run * 0.05 + flow * 0.09) * v;
         const i3 = (r * this.capeCols + c) * 3;
-        const fold = Math.cos(u * 3.4 + v * 1.2) * (0.035 + v * 0.03);
+        const fold = Math.cos(u * 5.2 + v * 1.2) * (0.040 + v * 0.050);
         carr[i3] = u * spread + wave * 0.8;
-        carr[i3 + 1] = anchorY - drop + flutter + Math.abs(u) * 0.05;
+        carr[i3 + 1] = anchorY - drop + flutter + Math.abs(u) * Math.abs(u) * (0.03 + v * 0.22);
         carr[i3 + 2] = anchorZ - back + wave + fold - (1 - Math.abs(u)) * 0.06;
       }
     }

@@ -389,7 +389,7 @@ const BEACON_ISLAND_NAMES = ['الجزيرة الشرقية', 'الجزيرة ا
 const BEACON_CLEAR = 16;
 
 // island top: a flattened hemisphere; the same numbers drive visuals and collision
-const CAP = { rMult: 1.02, yScale: 0.11, base: -0.45 };
+const CAP = { rMult: 1.035, yScale: 0.26, base: 0.02 };
 
 const SKY_TOP = new THREE.Color('#2f74d8');
 const SKY_MID = new THREE.Color('#8fc8f4');
@@ -436,7 +436,8 @@ function mainlandHeight(x, z) {
   h += (fbm2(x * 0.21, z * 0.21, 47) - 0.5) * 2 * hillAmp;
   // mountains toward the rim
   const mAmp = 108 * smoothstep(140, 318, r);
-  h += Math.pow(ridge2(x * 0.072, z * 0.072, 71), 1.65) * mAmp;
+  h += Math.pow(ridge2(x * 0.072, z * 0.072, 71), 1.9) * mAmp;
+  h += Math.pow(ridge2(x * 0.052, z * 0.052, 211), 2.6) * 34 * smoothstep(170, 330, r);
   h += Math.pow(ridge2(x * 0.16, z * 0.16, 133), 2.2) * 30 * smoothstep(120, 300, r);
   // flatten the spawn meadow so there is real flat ground to run on
   const flat = 1 - smoothstep(0, 110, r);
@@ -541,7 +542,7 @@ function createWorld(scene, opts = {}) {
   fill.position.set(60, 40, 90);
   scene.add(fill);
 
-  scene.fog = new THREE.FogExp2(0xc4dcf0, 0.00098);
+  scene.fog = new THREE.FogExp2(0xc4dcf0, 0.00082);
 
   // ---------- materials ----------
   const matRock = new THREE.MeshStandardMaterial({ color: 0x7b7365, roughness: 0.95, metalness: 0.0 });
@@ -574,6 +575,34 @@ function createWorld(scene, opts = {}) {
   const matLeaf3 = new THREE.MeshStandardMaterial({ color: 0x3d8552, map: leafTexture, roughness: 0.92 });
   const matLeaf4 = new THREE.MeshStandardMaterial({ color: 0x8ec96b, map: leafTexture, roughness: 0.9 });
   const matGlowLeaf = new THREE.MeshStandardMaterial({ color: 0xffd79a, emissive: 0xffb45c, emissiveIntensity: 0.5, roughness: 0.7 });
+  const islandRockTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#8a8071'; ctx.fillRect(0, 0, 128, 128);
+    const rr = mulberry32(8181);
+    for (let i = 0; i < 200; i++) {
+      const x = rr() * 128, y = rr() * 128, r = 3 + rr() * 16;
+      const dark = rr() < 0.55;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, dark ? 'rgba(74,66,54,.55)' : 'rgba(206,196,176,.4)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.284); ctx.fill();
+    }
+    // horizontal strata so the underside reads as layered earth
+    for (let i = 0; i < 26; i++) {
+      const y = rr() * 128;
+      ctx.strokeStyle = 'rgba(60,52,42,' + (0.06 + rr() * 0.14) + ')';
+      ctx.lineWidth = 0.8 + rr() * 2.4;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.bezierCurveTo(40, y + (rr() - 0.5) * 8, 90, y + (rr() - 0.5) * 8, 128, y); ctx.stroke();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const matIslandRock = [0x6b6152, 0x7a6d5b, 0x5d5648].map(col =>
+    new THREE.MeshStandardMaterial({ color: col, map: islandRockTex, roughness: 0.96, metalness: 0 }));
+  const matGrassLip = new THREE.MeshStandardMaterial({ color: 0x5aa34c, roughness: 0.95 });
   const matStone = new THREE.MeshStandardMaterial({ color: 0xd9d2c2, roughness: 0.85 });
   const matStoneWarm = new THREE.MeshStandardMaterial({ color: 0xc9b596, roughness: 0.9 });
 
@@ -587,14 +616,14 @@ function createWorld(scene, opts = {}) {
   function islandProfile(r, seed) {
     const rnd = mulberry32(seed);
     const pts = [];
-    const steps = 9;
-    const depth = r * (0.52 + rnd() * 0.32);
+    const steps = 12;
+    const depth = r * (0.42 + rnd() * 0.62);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       let rad;
       if (t < 0.10) rad = 1.0 + t * 0.25;
       else rad = Math.pow(1 - (t - 0.10) / 0.90, 0.72);
-      rad *= 0.94 + rnd() * 0.12;
+      rad *= 0.88 + rnd() * 0.20;
       pts.push(new THREE.Vector2(Math.max(0.02, rad * r), -t * depth));
     }
     return { pts, depth };
@@ -607,8 +636,8 @@ function createWorld(scene, opts = {}) {
       if (mh > -9000 && data.y < mh + 74) data.y = mh + 74;
     }
     const { pts, depth } = islandProfile(data.r, data.seed);
-    const geo = new THREE.LatheGeometry(pts, 18);
-    const mesh = new THREE.Mesh(geo, matRock);
+    const geo = new THREE.LatheGeometry(pts, 26);
+    const mesh = new THREE.Mesh(geo, matIslandRock[data.seed % 3]);
     mesh.position.set(data.x, data.y, data.z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -623,10 +652,13 @@ function createWorld(scene, opts = {}) {
     const cap = buildTerrain(island);
     group.add(cap);
 
-    // darker under-rim
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(data.r * 1.005, data.r * 0.97, 1.2, 30, 1, true), matGrassDeep);
-    rim.position.set(data.x, data.y + CAP.base - 0.3, data.z);
-    group.add(rim);
+    // turf rolling over the edge of the rock: a thin grassy lip, then a darker soil band
+    // thin turf skirt tucked under the grass edge so the grass reads as overhanging the rock
+    const lipR = data.r * CAP.rMult;
+    const lip = new THREE.Mesh(new THREE.CylinderGeometry(lipR * 0.999, lipR * 0.965, 0.26, 30, 1, true), matGrassLip);
+    lip.position.set(data.x, data.y + CAP.base - 0.12, data.z);
+    lip.receiveShadow = true;
+    group.add(lip);
 
     // scatter props
     const rnd = mulberry32(data.seed * 31 + 7);
@@ -714,7 +746,7 @@ function createWorld(scene, opts = {}) {
     const pos = [], col = [], uv = [], idx = [];
     const cA = new THREE.Color(0x63b04e), cB = new THREE.Color(0x418c44);
     const cHi = new THREE.Color(0x93d070);
-    const cRockA = new THREE.Color(0x9a968a), cRockB = new THREE.Color(0x726e63);
+    const cRockA = new THREE.Color(0xa8a294), cRockB = new THREE.Color(0x5e5a50);
     const cDirt = new THREE.Color(0xab8b5e);
     const tmp = new THREE.Color(), rock = new THREE.Color();
 
@@ -728,7 +760,7 @@ function createWorld(scene, opts = {}) {
       tmp.lerp(cHi, Math.min(1, Math.max(0, (n2 - 0.45) * 1.7)) * 0.7);
       const slope = landSlope(x, z);
       rock.copy(cRockA).lerp(cRockB, Math.min(1, Math.max(0, n2 * 1.4)));
-      const rocky = Math.min(1, Math.max(0, (slope - 0.46) * 1.9) + Math.max(0, (y - 24) / 22) * 1.05);
+      const rocky = Math.min(1, Math.max(0, (slope - 0.52) * 1.9) + Math.max(0, (y - 36) / 30) * 1.1);
       tmp.lerp(rock, Math.min(1, rocky));
       const pd = landPathDist(x, z);
       if (pd < 7) tmp.lerp(cDirt, (1 - pd / 7) * 0.85);
@@ -766,7 +798,7 @@ function createWorld(scene, opts = {}) {
     const skirtH = 150;
     const skirt = new THREE.Mesh(
       new THREE.CylinderGeometry(LAND.out * 0.995, LAND.out * 0.86, skirtH, 64, 1, true),
-      matRock);
+      matIslandRock[0]);
     skirt.position.set(0, -95 - skirtH * 0.5 + 6, 0);
     skirt.castShadow = false;
     skirt.receiveShadow = false;
@@ -2291,12 +2323,12 @@ class SkyChild {
       for (let c = 0; c < this.capeCols; c++) {
         const u = (c / (this.capeCols - 1)) * 2 - 1;
         // folds: darker where the cloth curves away, lighter on the crests
-        const foldShade = 0.72 + 0.5 * Math.max(0, Math.cos(u * 3.4 + v * 1.2));
+        const foldShade = 0.66 + 0.46 * Math.max(0, Math.cos(u * 3.4 + v * 1.2));
         const hem = 1 - v * 0.22;
         const i3 = (r * this.capeCols + c) * 3;
-        carr2[i3] = 0.80 * foldShade * hem;
-        carr2[i3 + 1] = 0.28 * foldShade * hem;
-        carr2[i3 + 2] = 0.18 * foldShade * hem;
+        carr2[i3] = 0.60 * foldShade * hem;
+        carr2[i3 + 1] = 0.16 * foldShade * hem;
+        carr2[i3 + 2] = 0.10 * foldShade * hem;
       }
     }
     cc.needsUpdate = true;

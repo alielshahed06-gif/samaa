@@ -403,6 +403,7 @@ function createWorld(scene, opts = {}) {
   scene.add(group);
 
   const glowTex = radialTexture(128);
+  const warmGlowTex = radialTexture(128, [[0, 'rgba(255,186,110,.95)'], [0.35, 'rgba(255,150,60,.45)'], [0.7, 'rgba(255,120,40,.12)'], [1, 'rgba(255,110,30,0)']]);
   const sunTex = radialTexture(256, [[0, 'rgba(255,255,240,1)'], [0.18, 'rgba(255,238,190,.85)'], [0.5, 'rgba(255,196,120,.25)'], [1, 'rgba(255,180,110,0)']]);
 
   // ---------- sky ----------
@@ -830,8 +831,8 @@ function createWorld(scene, opts = {}) {
       st.rotation.z = (mrnd() - 0.5) * 0.06;
       g.add(st);
     }
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffa552, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
-    const glowRing = new THREE.Mesh(new THREE.RingGeometry(6.3, 8.4, 48, 1), ringMat);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xff7a1c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
+    const glowRing = new THREE.Mesh(new THREE.RingGeometry(2.4, 6.6, 48, 1), ringMat);
     glowRing.rotation.x = -Math.PI / 2;
     glowRing.position.y = 0.12;
     g.add(glowRing);
@@ -839,11 +840,11 @@ function createWorld(scene, opts = {}) {
     const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), cMat);
     crystal.position.y = 4.3;
     g.add(crystal);
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffe3a8, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
-    halo.scale.setScalar(5.6);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: warmGlowTex, color: 0xffa040, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
+    halo.scale.setScalar(4.4);
     halo.position.y = 4.3;
     g.add(halo);
-    const warm = new THREE.PointLight(0xffa552, 0, 20, 1.7);
+    const warm = new THREE.PointLight(0xff8322, 0, 15, 1.9);
     warm.position.y = 4.2;
     g.add(warm);
     const reward = [];
@@ -861,18 +862,34 @@ function createWorld(scene, opts = {}) {
       setLit(on) {
         this.lit = !!on;
         cMat.emissive.setHex(on ? 0xff6a10 : 0x000000);
-        cMat.emissiveIntensity = on ? 0.85 : 0;
-        cMat.color.setHex(on ? 0xffa855 : 0x2a3550);
-        halo.material.color.setHex(on ? 0xffb45c : 0xffe3a8);
-        halo.material.opacity = on ? 0.2 : 0;
-        warm.intensity = on ? 4.2 : 0;
-        ringMat.opacity = on ? 0.3 : 0;
+        cMat.emissiveIntensity = on ? 0.9 : 0;
+        cMat.color.setHex(on ? 0xffab55 : 0x2a3550);
+        halo.material.opacity = on ? 0.5 : 0;
+        warm.intensity = on ? 2.6 : 0;
+        ringMat.opacity = on ? 0.13 : 0;
         this.reward.forEach(m => { m.hidden = !on; m.group.visible = !!on; });
       }
     });
   });
 
   // ---------- wind bells: fly through them in order 1-2-3 to wake the light ----------
+  function digitTexture(n) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.font = 'bold 96px Tajawal, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255,226,170,1)';
+    ctx.shadowColor = 'rgba(255,150,50,.95)';
+    ctx.shadowBlur = 26;
+    ctx.fillText(String(n), 64, 70);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   const BELL_DEFS = [
     { x: 76,  y: 34,  z: -72,  n: 1 },
     { x: -82, y: 44,  z: -72,  n: 2 },
@@ -883,22 +900,29 @@ function createWorld(scene, opts = {}) {
     const g = new THREE.Group();
     g.position.set(def.x, def.y, def.z);
     group.add(g);
-    const hoopMat = new THREE.MeshStandardMaterial({ color: 0xe8d6a8, emissive: 0xffb454, emissiveIntensity: 0.25, roughness: 0.45, metalness: 0.3, flatShading: true });
-    const hoop = new THREE.Mesh(new THREE.TorusGeometry(3.0, 0.2, 8, 26), hoopMat);
+    const hoopMat = new THREE.MeshStandardMaterial({ color: 0xffd489, emissive: 0xffa53a, emissiveIntensity: 0.75, roughness: 0.4, metalness: 0.25, flatShading: true });
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(3.5, 0.34, 10, 30), hoopMat);
     g.add(hoop);
+    const veilMat = new THREE.MeshBasicMaterial({ map: warmGlowTex, color: 0xffa04a, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
+    const veil = new THREE.Mesh(new THREE.CircleGeometry(3.35, 32), veilMat);
+    g.add(veil);
+    const veilRingMat = new THREE.MeshBasicMaterial({ color: 0xffd08a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
+    const veilRing = new THREE.Mesh(new THREE.RingGeometry(3.35, 4.35, 40, 1), veilRingMat);
+    g.add(veilRing);
     const bellMat = new THREE.MeshStandardMaterial({ color: 0xf3d79a, emissive: 0xffb454, emissiveIntensity: 0.5, roughness: 0.4, metalness: 0.4, flatShading: true });
     const bell = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.5, 8, 1, true), bellMat);
     bell.position.y = -0.15;
     g.add(bell);
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd9a0, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.55 }));
-    halo.scale.setScalar(7);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: warmGlowTex, color: 0xffb264, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.7 }));
+    halo.scale.setScalar(9.5);
     g.add(halo);
     const dots = [];
-    for (let k = 0; k < def.n; k++) {
-      const d = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff0c8 }));
-      d.position.set((k - (def.n - 1) / 2) * 0.9, 3.8, 0);
-      g.add(d); dots.push(d);
-    }
+    const numMat = new THREE.SpriteMaterial({ map: digitTexture(def.n), transparent: true, depthWrite: false, depthTest: false });
+    const num = new THREE.Sprite(numMat);
+    num.scale.setScalar(2.6);
+    num.position.y = 5.6;
+    num.renderOrder = 5;
+    g.add(num); dots.push(num);
     const reward = [];
     for (let k = 0; k < 3; k++) {
       const a = (k / 3) * TAU;
@@ -908,13 +932,16 @@ function createWorld(scene, opts = {}) {
       reward.push(m);
     }
     bells.push({
-      id: 'bell' + bi, n: def.n, baseY: def.y, group: g, hoop, hoopMat, bell, bellMat, halo, dots, reward, ringed: false,
+      id: 'bell' + bi, n: def.n, baseY: def.y, group: g, hoop, hoopMat, bell, bellMat, halo, veil, veilMat, veilRing, veilRingMat, dots, reward, ringed: false,
       setRinged(on) {
         this.ringed = !!on;
-        hoopMat.emissiveIntensity = on ? 1.1 : 0.25;
-        bellMat.emissiveIntensity = on ? 1.4 : 0.5;
-        halo.material.opacity = on ? 0.95 : 0.55;
-        halo.scale.setScalar(on ? 11 : 7);
+        hoopMat.emissiveIntensity = on ? 1.5 : 0.75;
+        bellMat.emissiveIntensity = on ? 1.6 : 0.7;
+        halo.material.opacity = on ? 1 : 0.7;
+        halo.scale.setScalar(on ? 12 : 9.5);
+        veilMat.opacity = on ? 0.55 : 0.34;
+        veilRingMat.opacity = on ? 0.85 : 0.55;
+        veilRing.scale.setScalar(on ? 1.12 : 1);
       }
     });
   });
@@ -1189,7 +1216,7 @@ function createWorld(scene, opts = {}) {
     for (const b of beacons) {
       b.crystal.rotation.y += dt * (b.lit ? 0.9 : 0.25);
       b.crystal.position.y = 4.3 + Math.sin(t * 1.3 + b.pos.x) * 0.18;
-      if (b.lit) { b.halo.material.opacity = 0.14 + Math.sin(t * 2.6) * 0.04; b.warm.intensity = 7.2 + Math.sin(t * 3.1) * 0.9; b.ringMat.opacity = 0.24 + Math.sin(t * 1.7) * 0.06; }
+      if (b.lit) { b.halo.material.opacity = 0.48 + Math.sin(t * 2.6) * 0.06; b.warm.intensity = 2.6 + Math.sin(t * 3.1) * 0.35; b.ringMat.opacity = 0.12 + Math.sin(t * 1.7) * 0.03; }
     }
     // wind bells
     for (const b of bells) {
@@ -2517,6 +2544,7 @@ function step(dt) {
   if (!dragOrLook && hSpeed > 2.5) {
     cam.yaw = dampAngle(cam.yaw, P.yaw, 1.9, dt);
   }
+  if (state.snapCam) cam.target.set(P.pos.x, P.pos.y + 1.75, P.pos.z);
   cam.target.x = damp(cam.target.x, P.pos.x, 12, dt);
   cam.target.y = damp(cam.target.y, P.pos.y + 1.75 + (state.inBeacon ? 0 : 0) + (P.gliding ? -0.15 : 0), 9, dt);
   cam.target.z = damp(cam.target.z, P.pos.z, 12, dt);
@@ -2536,9 +2564,13 @@ function step(dt) {
   const camGround = world.groundHeightAt(desiredCamPos.x, desiredCamPos.z);
   if (camGround > -900 && desiredCamPos.y < camGround + 1.4) desiredCamPos.y = camGround + 1.4;
 
-  camera.position.x = damp(camera.position.x, desiredCamPos.x, 22, dt);
-  camera.position.y = damp(camera.position.y, desiredCamPos.y, 18, dt);
-  camera.position.z = damp(camera.position.z, desiredCamPos.z, 22, dt);
+  if (state.snapCam) {
+    camera.position.copy(desiredCamPos);
+  } else {
+    camera.position.x = damp(camera.position.x, desiredCamPos.x, 22, dt);
+    camera.position.y = damp(camera.position.y, desiredCamPos.y, 18, dt);
+    camera.position.z = damp(camera.position.z, desiredCamPos.z, 22, dt);
+  }
   camera.lookAt(cam.target);
 
   if (state.pinPos) { P.pos.copy(state.pinPos); P.vel.set(0, 0, 0); P.grounded = false; }
@@ -2650,7 +2682,7 @@ if (q.has('pin')) {
   if (pb) {
     state.pinPos = new THREE.Vector3(pb.group.position.x, pb.group.position.y - 0.6, pb.group.position.z - 15);
     P.pos.copy(state.pinPos); P.vel.set(0, 0, 0);
-    cam.yaw = 0; cam.dist = q.has('dist') ? clamp(parseFloat(q.get('dist')) || 10, 5, 40) : 10; cam.pitch = 0.24; cam.target.copy(P.pos);
+    cam.yaw = 0; cam.dist = q.has('dist') ? clamp(parseFloat(q.get('dist')) || 10, 5, 40) : 10; cam.pitch = 0.24; cam.target.copy(P.pos); state.snapCam = true;
   }
 }
 if (q.has('btest')) {
@@ -2681,7 +2713,7 @@ if (q.has('tp')) {
   if (t === 'shrine') { P.pos.set(world.SHRINE.x + 2, world.SHRINE.y + 3, world.SHRINE.z + 30); P.vel.set(0, 0, 0); P.grounded = false; }
   if (t === 'shrinein') { P.pos.set(world.SHRINE.x, world.SHRINE.y + 2.2, world.SHRINE.z + 12); P.vel.set(0, 0, 0); P.grounded = true; }
   if (t === 'island2') { P.pos.set(76, 20, -44); P.grounded = false; }
-  if (t === 'beacon') { const b = world.beacons[0]; if (b) { P.pos.set(b.pos.x, b.pos.y + 1.2, b.pos.z + 6); P.grounded = true; P.vel.set(0,0,0); cam.yaw = 0; cam.target.copy(P.pos); } }
+  if (t === 'beacon') { const b = world.beacons[0]; if (b) { const bx = b.pos.x, bz = b.pos.z + 7; P.pos.set(bx, world.groundHeightAt(bx, bz) + 0.2, bz); P.grounded = true; P.vel.set(0,0,0); cam.yaw = Math.PI; cam.target.copy(P.pos); state.snapCam = true; } }
   cam.target.copy(P.pos);
 }
 if (q.has('autostart')) {

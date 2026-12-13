@@ -1938,8 +1938,8 @@ class SkyChild {
     this.body.add(torso);
 
     // tunic / skirt
-    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.31, 0.38, 14, 1, true), bodyMat);
-    skirt.position.y = 0.62;
+    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.30, 0.30, 14, 1, true), bodyMat);
+    skirt.position.y = 0.70;
     skirt.castShadow = true;
     this.body.add(skirt);
 
@@ -1983,16 +1983,16 @@ class SkyChild {
     // eyes: dark almond slits with a small highlight, set into the mask
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x2a2b33 });
     const eyeShine = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const eyeGeo = new THREE.SphereGeometry(0.062, 14, 12);
-    const shineGeo = new THREE.SphereGeometry(0.024, 8, 6);
+    const eyeGeo = new THREE.SphereGeometry(0.042, 14, 12);
+    const shineGeo = new THREE.SphereGeometry(0.015, 8, 6);
     this.eyes = [];
     for (const sgn of [-1, 1]) {
       const e = new THREE.Mesh(eyeGeo, eyeMat);
-      e.position.set(0.082 * sgn, 1.29, 0.325);
-      e.scale.set(1, 1.25, 0.5);
+      e.position.set(0.056 * sgn, 1.285, 0.335);
+      e.scale.set(1, 1.05, 0.45);
       this.body.add(e);
       const sh = new THREE.Mesh(shineGeo, eyeShine);
-      sh.position.set(0.072 * sgn, 1.32, 0.352);
+      sh.position.set(0.05 * sgn, 1.305, 0.358);
       this.body.add(sh);
       this.eyes.push(e);
     }
@@ -2026,6 +2026,7 @@ class SkyChild {
     const legGeo = new THREE.CapsuleGeometry(0.072, 0.34, 4, 10);
     const footGeo = new THREE.SphereGeometry(0.085, 10, 8);
     this.legs = [];
+    this.feet = [];
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
       pivot.position.set(0.125 * s, 0.52, 0);
@@ -2039,6 +2040,7 @@ class SkyChild {
       pivot.add(foot);
       this.body.add(pivot);
       this.legs.push(pivot);
+      this.feet.push(foot);
     }
 
     // sash at the waist
@@ -2053,7 +2055,10 @@ class SkyChild {
     const cCols = this.capeCols, cRows = this.capeRows;
     const capeGeo = new THREE.BufferGeometry();
     const cpos = new Float32Array(cCols * cRows * 3);
+    const ccol = new Float32Array(cCols * cRows * 3);
+    for (let i = 0; i < cCols * cRows; i++) { ccol[i * 3] = 0.78; ccol[i * 3 + 1] = 0.27; ccol[i * 3 + 2] = 0.17; }
     capeGeo.setAttribute('position', new THREE.BufferAttribute(cpos, 3));
+    capeGeo.setAttribute('color', new THREE.BufferAttribute(ccol, 3));
     const cidx = [];
     for (let r = 0; r < cRows - 1; r++) {
       for (let c = 0; c < cCols - 1; c++) {
@@ -2063,8 +2068,8 @@ class SkyChild {
     }
     capeGeo.setIndex(cidx);
     const capeMat = new THREE.MeshStandardMaterial({
-      color: 0xc4452c, roughness: 0.9, metalness: 0, side: THREE.DoubleSide,
-      emissive: 0x40100a, emissiveIntensity: 0.35
+      vertexColors: true, color: 0xffffff, roughness: 0.92, metalness: 0, side: THREE.DoubleSide,
+      emissive: 0x2e0b06, emissiveIntensity: 0.3
     });
     this.cape = new THREE.Mesh(capeGeo, capeMat);
     this.cape.frustumCulled = false;
@@ -2224,6 +2229,11 @@ class SkyChild {
     this.arms[0].rotation.z = damp(this.arms[0].rotation.z, armZ, k, dt);
     this.arms[1].rotation.z = damp(this.arms[1].rotation.z, -armZ, k, dt);
 
+    // foot roll: heel strike on the way forward, toe-off on the way back
+    const rollA = Math.sin(st.phase) * (0.25 + run * 0.85);
+    this.feet[0].rotation.x = damp(this.feet[0].rotation.x, -rollA, 16, dt);
+    this.feet[1].rotation.x = damp(this.feet[1].rotation.x, rollA, 16, dt);
+
     st.lean = damp(st.lean, lean, 7, dt);
     this.body.rotation.x = st.lean;
     this.body.position.y = damp(this.body.position.y, bob - st.squash * 0.16, 12, dt);
@@ -2233,7 +2243,7 @@ class SkyChild {
     this.head.rotation.x = damp(this.head.rotation.x, headTilt, 7, dt);
     this.eyes.forEach((e, i) => {
       const blink = (Math.sin(this.t * 1.6 + i * 0.15) > 0.988) ? 0.12 : 1;
-      e.scale.y = damp(e.scale.y, 1.25 * blink, 18, dt);
+      e.scale.y = damp(e.scale.y, 1.05 * blink, 18, dt);
     });
 
     // ---- wings ----
@@ -2274,6 +2284,22 @@ class SkyChild {
       }
     }
     cp.needsUpdate = true;
+    const cc = this.cape.geometry.attributes.color;
+    const carr2 = cc.array;
+    for (let r = 0; r < this.capeRows; r++) {
+      const v = r / (this.capeRows - 1);
+      for (let c = 0; c < this.capeCols; c++) {
+        const u = (c / (this.capeCols - 1)) * 2 - 1;
+        // folds: darker where the cloth curves away, lighter on the crests
+        const foldShade = 0.72 + 0.5 * Math.max(0, Math.cos(u * 3.4 + v * 1.2));
+        const hem = 1 - v * 0.22;
+        const i3 = (r * this.capeCols + c) * 3;
+        carr2[i3] = 0.80 * foldShade * hem;
+        carr2[i3 + 1] = 0.28 * foldShade * hem;
+        carr2[i3 + 2] = 0.18 * foldShade * hem;
+      }
+    }
+    cc.needsUpdate = true;
     this.cape.geometry.computeVertexNormals();
 
     // ---- glow + contact shadow ----
@@ -3279,7 +3305,10 @@ if (q.has('hold')) { jumpHeld = true; jumpQueued = true; }
 if (q.has('sim')) {
   const n = Math.round((parseFloat(q.get('sim')) || 1) * 60);
   const relAt = q.has('rel') ? Math.round((parseFloat(q.get('rel')) || 3) * 60) : -1;
+  const runDbg = q.has('run');
+  if (runDbg) { keys['w'] = true; }
   for (let i = 0; i < n; i++) { if (i === relAt) jumpHeld = false; step(1 / 60); }
+  if (runDbg) { keys['w'] = false; }
   document.title = 'sim y=' + P.pos.y.toFixed(1) + ' e=' + P.energy.toFixed(1) + ' g=' + (P.gliding ? 1 : 0) + ' vy=' + P.vel.y.toFixed(1) + ' gr=' + (P.grounded ? 1 : 0) + ' z=' + P.pos.z.toFixed(1);
 }
 if (q.has('rel')) setTimeout(() => { jumpHeld = false; }, parseFloat(q.get('rel')) * 1000 || 3000);

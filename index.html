@@ -1894,8 +1894,8 @@ window.SAMAA = window.SAMAA || {}; window.SAMAA.createWorld = createWorld; windo
 (function(){
 const THREE = window.THREE;
 
-// A Sky-like child: dark body, white hair, big glowing eyes, a long red scarf
-// trailing behind, wings that open when gliding. Everything is procedural and
+// A Sky-like child: hood and mask face, a robe, a cape that moves like cloth
+// and wings that open when gliding. Everything is procedural and
 // every value is damped, so states blend instead of popping.
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -1954,36 +1954,55 @@ class SkyChild {
     this.body.add(head);
     this.head = head;
 
-    // white hair: cap + fringe + tufts
-    const hairMat = std(0xf7f4ec, { roughness: 0.72 });
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.285, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
-    hair.position.y = 1.33;
-    hair.castShadow = true;
-    this.body.add(hair);
-    const tuftGeo = new THREE.ConeGeometry(0.07, 0.3, 6);
-    for (let i = 0; i < 5; i++) {
-      const t = new THREE.Mesh(tuftGeo, hairMat);
-      const a = -0.7 + i * 0.35;
-      t.position.set(Math.sin(a) * 0.19, 1.52, Math.cos(a) * 0.12 - 0.06);
-      t.rotation.set(0.4 + Math.cos(i) * 0.15, a, -0.3 + i * 0.15);
-      this.body.add(t);
-    }
-    const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), hairMat);
-    fringe.position.set(0, 1.36, 0.14);
-    fringe.scale.set(1, 0.7, 0.8);
-    this.body.add(fringe);
+    // hood: a shell over the skull with a rim around the face opening
+    const hoodMat = std(0x2b3347, { roughness: 0.94 });
+    const hood = new THREE.Mesh(
+      new THREE.SphereGeometry(0.315, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.66), hoodMat);
+    hood.position.set(0, 1.30, -0.02);
+    hood.rotation.x = -0.16;
+    hood.castShadow = true;
+    this.body.add(hood);
+    this.hood = hood;
 
-    // eyes
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const eyeGeo = new THREE.SphereGeometry(0.078, 12, 10);
+    // hood brim: a soft ring framing the face
+    const brim = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.055, 8, 26), hoodMat);
+    brim.position.set(0, 1.30, 0.09);
+    brim.rotation.x = 0.28;
+    brim.castShadow = true;
+    this.body.add(brim);
+
+    // the mask face inside the hood
+    const maskMat = std(0xf1e9da, { roughness: 0.62, emissive: 0x2a2418, emissiveIntensity: 0.12 });
+    const mask = new THREE.Mesh(new THREE.SphereGeometry(0.2, 22, 16), maskMat);
+    mask.position.set(0, 1.27, 0.19);
+    mask.scale.set(1, 1.1, 0.72);
+    mask.castShadow = true;
+    this.body.add(mask);
+    this.mask = mask;
+
+    // eyes: dark almond slits with a small highlight, set into the mask
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x2a2b33 });
+    const eyeShine = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const eyeGeo = new THREE.SphereGeometry(0.062, 14, 12);
+    const shineGeo = new THREE.SphereGeometry(0.024, 8, 6);
     this.eyes = [];
-    for (const s of [-1, 1]) {
+    for (const sgn of [-1, 1]) {
       const e = new THREE.Mesh(eyeGeo, eyeMat);
-      e.position.set(0.098 * s, 1.315, 0.215);
-      e.scale.set(1, 1.35, 0.45);
+      e.position.set(0.082 * sgn, 1.29, 0.325);
+      e.scale.set(1, 1.25, 0.5);
       this.body.add(e);
+      const sh = new THREE.Mesh(shineGeo, eyeShine);
+      sh.position.set(0.072 * sgn, 1.32, 0.352);
+      this.body.add(sh);
       this.eyes.push(e);
     }
+
+    // hood peak: a soft point at the crown so the silhouette reads as a hood
+    const peak = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 12), hoodMat);
+    peak.position.set(0, 1.52, -0.08);
+    peak.rotation.x = -0.35;
+    peak.castShadow = true;
+    this.body.add(peak);
 
     // arms
     const armGeo = new THREE.CapsuleGeometry(0.062, 0.32, 4, 10);
@@ -2022,32 +2041,43 @@ class SkyChild {
       this.legs.push(pivot);
     }
 
-    // ---- scarf (in group space, so leaning the body does not twist it) ----
-    this.scarfSegs = 18;
-    const segs = this.scarfSegs;
-    const scGeo = new THREE.BufferGeometry();
-    const pos = new Float32Array((segs + 1) * 2 * 3);
-    scGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const idx = [];
-    for (let i = 0; i < segs; i++) {
-      const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
-      idx.push(a, b, c, b, d, c);
-    }
-    scGeo.setIndex(idx);
-    const scMat = new THREE.MeshStandardMaterial({
-      color: 0xcf3f2b, roughness: 0.88, side: THREE.DoubleSide, emissive: 0x3d0c05, emissiveIntensity: 0.4
-    });
-    this.scarf = new THREE.Mesh(scGeo, scMat);
-    this.scarf.frustumCulled = false;
-    this.scarf.castShadow = true;
-    this.group.add(this.scarf);
-    this.scarfPhase = 0;
+    // sash at the waist
+    const sashMat = std(0xb9543a, { roughness: 0.8, emissive: 0x2a0b05, emissiveIntensity: 0.25 });
+    const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.285, 0.30, 0.11, 16, 1, true), sashMat);
+    sash.position.y = 0.80;
+    this.body.add(sash);
 
-    // knot at the neck
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), scMat);
-    knot.position.set(0, 1.16, -0.02);
-    this.body.add(knot);
-    this.knot = knot;
+    // ---- cape: a real cloth sheet hanging from the shoulders ----
+    this.capeCols = 7;
+    this.capeRows = 9;
+    const cCols = this.capeCols, cRows = this.capeRows;
+    const capeGeo = new THREE.BufferGeometry();
+    const cpos = new Float32Array(cCols * cRows * 3);
+    capeGeo.setAttribute('position', new THREE.BufferAttribute(cpos, 3));
+    const cidx = [];
+    for (let r = 0; r < cRows - 1; r++) {
+      for (let c = 0; c < cCols - 1; c++) {
+        const a = r * cCols + c, b = a + 1, d = a + cCols, e = d + 1;
+        cidx.push(a, d, b, b, d, e);
+      }
+    }
+    capeGeo.setIndex(cidx);
+    const capeMat = new THREE.MeshStandardMaterial({
+      color: 0xc4452c, roughness: 0.9, metalness: 0, side: THREE.DoubleSide,
+      emissive: 0x40100a, emissiveIntensity: 0.35
+    });
+    this.cape = new THREE.Mesh(capeGeo, capeMat);
+    this.cape.frustumCulled = false;
+    this.cape.castShadow = true;
+    this.group.add(this.cape);
+    this.capePhase = 0;
+
+    // clasp at the shoulders
+    const claspMat = std(0xd8c38a, { roughness: 0.5, metalness: 0.3 });
+    const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), claspMat);
+    clasp.position.set(0, 1.16, 0.02);
+    clasp.scale.set(1.4, 0.7, 0.8);
+    this.body.add(clasp);
 
     // ---- wings: three feather layers per side ----
     this.wings = [];
@@ -2203,7 +2233,7 @@ class SkyChild {
     this.head.rotation.x = damp(this.head.rotation.x, headTilt, 7, dt);
     this.eyes.forEach((e, i) => {
       const blink = (Math.sin(this.t * 1.6 + i * 0.15) > 0.988) ? 0.12 : 1;
-      e.scale.y = damp(e.scale.y, 1.35 * blink, 18, dt);
+      e.scale.y = damp(e.scale.y, 1.25 * blink, 18, dt);
     });
 
     // ---- wings ----
@@ -2219,30 +2249,32 @@ class SkyChild {
       w.mesh.scale.y = damp(w.mesh.scale.y, sc * 1.05 * (1 - w.layer * 0.22), 10, dt);
     });
 
-    // ---- scarf, computed in group space ----
-    const sp = this.scarf.geometry.attributes.position;
-    const arr = sp.array;
-    this.scarfPhase += dt * (2.4 + run * 5.5 + (st.gliding ? 4.5 : 0));
-    const leanNow = st.lean;
-    const anchorY = 1.15 * Math.cos(leanNow);
-    const anchorZ = 1.15 * Math.sin(leanNow);
+    // ---- cape, computed in group space so the lean does not twist it ----
+    const cp = this.cape.geometry.attributes.position;
+    const carr = cp.array;
+    this.capePhase += dt * (2.0 + run * 5.0 + (st.gliding ? 5.5 : 0));
     const flow = st.gliding ? 1 : 0;
-    for (let i = 0; i <= this.scarfSegs; i++) {
-      const u = i / this.scarfSegs;
-      const wave = Math.sin(this.scarfPhase + u * 5.2) * (0.05 + run * 0.1 + flow * 0.12) * u;
-      const wave2 = Math.cos(this.scarfPhase * 0.8 + u * 3.4) * 0.05 * u;
-      const back = 0.08 + u * (0.85 + run * 0.75 + flow * 1.15);
-      const drop = u * (0.42 + (1 - run) * 0.18) * (1 - flow * 0.75);
-      const x = 0.1 + wave + u * (0.22 + run * 0.1);
-      const y = anchorY - drop + wave2 * 0.5 + flow * u * 0.12;
-      const z = anchorZ - back;
-      const w2 = 0.16 * (1 - u * 0.4);
-      const i0 = (i * 2) * 3;
-      arr[i0] = x - w2; arr[i0 + 1] = y; arr[i0 + 2] = z;
-      arr[i0 + 3] = x + w2; arr[i0 + 4] = y; arr[i0 + 5] = z;
+    const leanC = st.lean;
+    const anchorY = 1.14 * Math.cos(leanC);
+    const anchorZ = 1.14 * Math.sin(leanC);
+    for (let r = 0; r < this.capeRows; r++) {
+      const v = r / (this.capeRows - 1);
+      const spread = 0.24 + v * 0.19;
+      const back = 0.14 + v * (0.18 + run * 0.5 + flow * 1.05);
+      const drop = v * (0.98 - flow * 0.35) * (1 - run * 0.12);
+      const flutter = Math.sin(this.capePhase + v * 4.2) * (0.03 + run * 0.06 + flow * 0.13) * v;
+      for (let c = 0; c < this.capeCols; c++) {
+        const u = (c / (this.capeCols - 1)) * 2 - 1;
+        const wave = Math.sin(this.capePhase * 1.15 + v * 5.0 + u * 1.6) * (0.025 + run * 0.05 + flow * 0.09) * v;
+        const i3 = (r * this.capeCols + c) * 3;
+        const fold = Math.cos(u * 3.4 + v * 1.2) * (0.035 + v * 0.03);
+        carr[i3] = u * spread + wave * 0.8;
+        carr[i3 + 1] = anchorY - drop + flutter + Math.abs(u) * 0.05;
+        carr[i3 + 2] = anchorZ - back + wave + fold - (1 - Math.abs(u)) * 0.06;
+      }
     }
-    sp.needsUpdate = true;
-    this.scarf.geometry.computeVertexNormals();
+    cp.needsUpdate = true;
+    this.cape.geometry.computeVertexNormals();
 
     // ---- glow + contact shadow ----
     const glowTarget = 0.05 + st.carried * 0.06 + (st.gliding ? 0.05 : 0);
@@ -3234,7 +3266,7 @@ if (loaded && (P.delivered > 0 || P.carried > 0)) {
 const q = new URLSearchParams(location.search);
 if (q.has('dist')) cam.dist = clamp(parseFloat(q.get('dist')) || 8, 3, 16);
 if (q.has('pitch')) cam.pitch = clamp(parseFloat(q.get('pitch')) || 0.26, 0.02, 1.2);
-if (q.has('yaw')) cam.yaw = parseFloat(q.get('yaw')) || Math.PI;
+if (q.has('yaw')) { const yv = parseFloat(q.get('yaw')); cam.yaw = isFinite(yv) ? yv : Math.PI; }
 if (q.has('y')) {
   P.pos.y += parseFloat(q.get('y')) || 0;
   P.grounded = false;

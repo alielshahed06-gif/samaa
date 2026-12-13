@@ -1972,171 +1972,131 @@ class SkyChild {
     const limbMat = std(0x39425c, { roughness: 0.9 });
     const trimMat = std(0x6b5a3e, { roughness: 0.85 });
 
-    // ================= human proportions =================
-    // Feet at y=0, about 1.75 tall, head roughly a sixth of the body:
-    // shoulders wider than the chest, a real waist, hips, and two-bone arms
-    // and legs with elbows and knees so walking and running read as a person.
-    const HIP_Y = 0.98, SHOULDER_Y = 1.365, HEAD_C = 1.575, HEAD_S = 0.50;
+    // ================= Sky child: chibi, cape is the silhouette =================
+    const HIP_Y = 0.70, SHOULDER_Y = 0.985, HEAD_C = 1.145;
 
-    // torso from the base of the neck to the seat of the hips
-    const torsoProf = [
-      [0.050, 1.455], [0.100, 1.432], [0.140, 1.398], [0.158, 1.352],
-      [0.170, 1.300], [0.162, 1.238], [0.148, 1.168], [0.132, 1.104],
-      [0.124, 1.050], [0.140, 0.988], [0.150, 0.944], [0.146, 0.912],
-      [0.000, 0.896]
-    ];
-    const torso = new THREE.Mesh(
-      new THREE.LatheGeometry(torsoProf.map(([r, y]) => new THREE.Vector2(r, y)), 26), bodyMat);
-    torso.scale.z = 0.70;
+    const creamMat = std(0xf2e6c8, { roughness: 0.88 });
+    const skinMat = std(0x9a6642, { roughness: 0.82 });
+    const bootMat = std(0x6b4a30, { roughness: 0.86 });
+    const faceMat = new THREE.MeshStandardMaterial({
+      color: 0xfff6de, emissive: 0xffe9b0, emissiveIntensity: 0.55, roughness: 0.55
+    });
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.108, 0.16, 6, 18), bodyMat);
+    torso.position.y = 0.86;
+    torso.scale.z = 0.82;
     torso.castShadow = true;
     this.body.add(torso);
 
-    // tunic over it: falls from the shoulders to mid-thigh and drapes
     const tunicProf = [
-      [0.062, 1.452], [0.156, 1.404], [0.182, 1.344], [0.188, 1.286],
-      [0.176, 1.200], [0.158, 1.116], [0.152, 1.052], [0.162, 0.986],
-      [0.180, 0.906], [0.194, 0.826], [0.204, 0.742], [0.212, 0.662],
-      [0.202, 0.612], [0.000, 0.600]
+      [0.050, 0.985], [0.096, 0.952], [0.116, 0.905], [0.124, 0.855],
+      [0.128, 0.800], [0.136, 0.748], [0.142, 0.712], [0.132, 0.694],
+      [0.000, 0.688]
     ];
     const tunic = new THREE.Mesh(
-      new THREE.LatheGeometry(tunicProf.map(([r, y]) => new THREE.Vector2(r, y)), 26), bodyMat);
-    tunic.scale.z = 0.74;
+      new THREE.LatheGeometry(tunicProf.map(([r, y]) => new THREE.Vector2(r, y)), 24), creamMat);
+    tunic.scale.z = 0.88;
     tunic.castShadow = true;
     this.body.add(tunic);
 
-    // hem band and collar so the cloth has finished edges
-    const hemBand = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.200, 0.207, 0.035, 26, 1, true), bodyMat);
-    hemBand.position.y = 0.612;
-    hemBand.scale.z = 0.74;
-    this.body.add(hemBand);
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.015, 8, 22), limbMat);
-    collar.position.y = 1.446;
-    collar.rotation.x = Math.PI / 2;
-    this.body.add(collar);
-
-    // shoulder caps
-    for (const s of [-1, 1]) {
-      const delt = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 10), bodyMat);
-      delt.position.set(0.172 * s, 1.352, 0);
-      delt.scale.set(1.0, 0.94, 0.88);
-      delt.castShadow = true;
-      this.body.add(delt);
-    }
-
-    // neck
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.062, 0.13, 10), limbMat);
-    neck.position.y = 1.448;
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.056, 0.075, 10), bodyMat);
+    neck.position.y = 1.005;
     this.body.add(neck);
 
-    // ---- head: hood, brim, mask and eyes, scaled down to a human head ----
     const headGroup = new THREE.Group();
     headGroup.position.set(0, HEAD_C, 0);
-    headGroup.scale.setScalar(HEAD_S);
     this.body.add(headGroup);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 24, 18), bodyMat);
-    head.castShadow = true;
-    headGroup.add(head);
     this.head = headGroup;
 
-    const hoodMat = std(0x2b3347, { roughness: 0.94 });
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.148, 26, 20), bodyMat);
+    skull.scale.set(1, 1.06, 0.98);
+    skull.castShadow = true;
+    headGroup.add(skull);
+
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.118, 22, 16), faceMat);
+    face.position.set(0, -0.012, 0.086);
+    face.scale.set(1, 1.06, 0.72);
+    headGroup.add(face);
+    this.mask = face;
+
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x3a2a1c });
+    const eyeGeo = new THREE.SphereGeometry(0.019, 10, 8);
+    this.eyes = [];
+    for (const sgn of [-1, 1]) {
+      const e = new THREE.Mesh(eyeGeo, eyeMat);
+      e.position.set(0.034 * sgn, 0.010, 0.166);
+      e.scale.set(1, 1.25, 0.6);
+      headGroup.add(e);
+      this.eyes.push(e);
+    }
+
+    const hoodMat = std(0xe8dcc0, { roughness: 0.9 });
     const hood = new THREE.Mesh(
-      new THREE.SphereGeometry(0.315, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.66), hoodMat);
-    hood.position.set(0, 0, -0.02);
-    hood.rotation.x = -0.16;
+      new THREE.SphereGeometry(0.180, 28, 22, Math.PI * 0.5 + 0.62, Math.PI * 2 - 1.24, 0, Math.PI * 0.66), hoodMat);
+    hood.position.set(0, 0.004, -0.008);
+    hood.rotation.x = -0.06;
     hood.castShadow = true;
     headGroup.add(hood);
     this.hood = hood;
 
-    const brim = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.055, 8, 26), hoodMat);
-    brim.position.set(0, 0, 0.09);
-    brim.rotation.x = 0.28;
-    brim.castShadow = true;
-    headGroup.add(brim);
+    const crest = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.16, 12), hoodMat);
+    crest.position.set(0, 0.155, 0.028);
+    crest.rotation.x = 0.32;
+    crest.castShadow = true;
+    headGroup.add(crest);
 
-    const maskMat = std(0xf1e9da, { roughness: 0.62, emissive: 0x2a2418, emissiveIntensity: 0.12 });
-    const mask = new THREE.Mesh(new THREE.SphereGeometry(0.2, 22, 16), maskMat);
-    mask.position.set(0, -0.03, 0.19);
-    mask.scale.set(1, 1.1, 0.72);
-    mask.castShadow = true;
-    headGroup.add(mask);
-    this.mask = mask;
-
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x2a2b33 });
-    const eyeShine = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const eyeGeo = new THREE.SphereGeometry(0.042, 14, 12);
-    const shineGeo = new THREE.SphereGeometry(0.015, 8, 6);
-    this.eyes = [];
-    for (const sgn of [-1, 1]) {
-      const e = new THREE.Mesh(eyeGeo, eyeMat);
-      e.position.set(0.056 * sgn, -0.015, 0.335);
-      e.scale.set(1, 1.05, 0.45);
-      headGroup.add(e);
-      const sh = new THREE.Mesh(shineGeo, eyeShine);
-      sh.position.set(0.05 * sgn, 0.005, 0.358);
-      headGroup.add(sh);
-      this.eyes.push(e);
-    }
-
-    const peak = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 12), hoodMat);
-    peak.position.set(0, 0.22, -0.08);
-    peak.rotation.x = -0.35;
-    peak.castShadow = true;
-    headGroup.add(peak);
-
-    // ---- arms: upper arm, elbow, forearm, hand ----
     this.arms = [];
     this.elbows = [];
-    const upperArmGeo = new THREE.CapsuleGeometry(0.047, 0.20, 4, 10);
-    const foreArmGeo = new THREE.CapsuleGeometry(0.040, 0.185, 4, 10);
-    const handGeo = new THREE.SphereGeometry(0.052, 10, 8);
-    const skinMat = std(0xcfa981, { roughness: 0.75 });
+    const upperArmGeo = new THREE.CapsuleGeometry(0.032, 0.10, 4, 10);
+    const foreArmGeo = new THREE.CapsuleGeometry(0.028, 0.09, 4, 10);
+    const handGeo = new THREE.SphereGeometry(0.036, 10, 8);
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(0.196 * s, SHOULDER_Y, 0);
-      const up = new THREE.Mesh(upperArmGeo, limbMat);
-      up.position.y = -0.105;
+      pivot.position.set(0.116 * s, SHOULDER_Y - 0.01, 0);
+      const up = new THREE.Mesh(upperArmGeo, bodyMat);
+      up.position.y = -0.055;
       up.castShadow = true;
       pivot.add(up);
       const elbow = new THREE.Group();
-      elbow.position.y = -0.215;
+      elbow.position.y = -0.108;
       pivot.add(elbow);
-      const fore = new THREE.Mesh(foreArmGeo, limbMat);
-      fore.position.y = -0.10;
+      const fore = new THREE.Mesh(foreArmGeo, bodyMat);
+      fore.position.y = -0.048;
       fore.castShadow = true;
       elbow.add(fore);
-      const hand = new THREE.Mesh(handGeo, skinMat);
-      hand.position.y = -0.212;
-      hand.scale.set(0.9, 1.05, 0.9);
+      const hand = new THREE.Mesh(handGeo, creamMat);
+      hand.position.y = -0.106;
       elbow.add(hand);
       this.body.add(pivot);
       this.arms.push(pivot);
       this.elbows.push(elbow);
     }
 
-    // ---- legs: thigh, knee, shin, foot ----
     this.legs = [];
     this.knees = [];
     this.feet = [];
-    const thighGeo = new THREE.CapsuleGeometry(0.062, 0.32, 4, 10);
-    const shinGeo = new THREE.CapsuleGeometry(0.050, 0.32, 4, 10);
-    const footGeo = new THREE.BoxGeometry(0.115, 0.085, 0.26);
+    const thighGeo = new THREE.CapsuleGeometry(0.033, 0.20, 4, 10);
+    const shinGeo = new THREE.CapsuleGeometry(0.030, 0.19, 4, 10);
+    const footGeo = new THREE.BoxGeometry(0.062, 0.05, 0.135);
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(0.082 * s, HIP_Y, 0);
-      const th = new THREE.Mesh(thighGeo, limbMat);
-      th.position.y = -0.215;
+      pivot.position.set(0.052 * s, HIP_Y, 0);
+      const th = new THREE.Mesh(thighGeo, skinMat);
+      th.position.y = -0.125;
       th.castShadow = true;
       pivot.add(th);
       const knee = new THREE.Group();
-      knee.position.y = -0.47;
+      knee.position.y = -0.25;
       pivot.add(knee);
-      const sh = new THREE.Mesh(shinGeo, limbMat);
-      sh.position.y = -0.215;
+      const sh = new THREE.Mesh(shinGeo, skinMat);
+      sh.position.y = -0.12;
       sh.castShadow = true;
       knee.add(sh);
-      const foot = new THREE.Mesh(footGeo, trimMat);
-      foot.position.set(0, -0.445, 0.05);
+      const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.10, 4, 10), bootMat);
+      boot.position.y = -0.30;
+      knee.add(boot);
+      const foot = new THREE.Mesh(footGeo, bootMat);
+      foot.position.set(0, -0.375, 0.032);
       foot.castShadow = true;
       knee.add(foot);
       this.body.add(pivot);
@@ -2145,15 +2105,14 @@ class SkyChild {
       this.feet.push(foot);
     }
 
-    // sash at the waist
     const sashMat = std(0xb9543a, { roughness: 0.8, emissive: 0x2a0b05, emissiveIntensity: 0.25 });
-    const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.138, 0.148, 0.062, 18, 1, true), sashMat);
-    sash.position.y = 1.048;
-    sash.scale.z = 0.74;
+    const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.126, 0.05, 18, 1, true), sashMat);
+    sash.position.y = 0.865;
+    sash.scale.z = 0.84;
     this.body.add(sash);
 
-    // ---- cape: a real cloth sheet hanging from the shoulders ----
-    this.capeCols = 11;
+    // ---- cape: the silhouette ----
+    this.capeCols = 25;
     this.capeRows = 11;
     const cCols = this.capeCols, cRows = this.capeRows;
     const capeGeo = new THREE.BufferGeometry();
@@ -2182,9 +2141,9 @@ class SkyChild {
 
     // clasp at the shoulders
     const claspMat = std(0xd8c38a, { roughness: 0.5, metalness: 0.3 });
-    const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), claspMat);
-    clasp.position.set(0, 1.348, 0.03);
-    clasp.scale.set(1.2, 0.62, 0.7);
+    const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), claspMat);
+    clasp.position.set(0, 0.995, 0.055);
+    clasp.scale.set(0.9, 0.5, 0.6);
     this.body.add(clasp);
 
     // ---- wings: three feather layers per side ----
@@ -2197,7 +2156,7 @@ class SkyChild {
     const wingGeo = new THREE.ShapeGeometry(wingShape, 14);
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
-      pivot.position.set(0.145 * s, 1.30, -0.06);
+      pivot.position.set(0.09 * s, 0.96, -0.05);
       for (let layer = 0; layer < 3; layer++) {
         const mat = new THREE.MeshBasicMaterial({
           color: layer === 0 ? 0xe8fbff : 0xbfeeff,
@@ -2220,15 +2179,15 @@ class SkyChild {
       color: 0xfff0cc, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false
     });
     this.glow = new THREE.Sprite(this.glowMat);
-    this.glow.scale.setScalar(3.0);
-    this.glow.position.y = 1.05;
+    this.glow.scale.setScalar(2.2);
+    this.glow.position.y = 0.80;
     this.body.add(this.glow);
 
     // contact shadow
     this.shadowMat = new THREE.MeshBasicMaterial({
       map: shadowTexture(), transparent: true, opacity: 0.45, depthWrite: false
     });
-    this.contactShadow = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), this.shadowMat);
+    this.contactShadow = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), this.shadowMat);
     this.contactShadow.rotation.x = -Math.PI / 2;
     this.contactShadow.position.y = 0.04;
     this.group.add(this.contactShadow);
@@ -2383,22 +2342,25 @@ class SkyChild {
     this.capePhase += dt * (2.0 + run * 5.0 + (st.gliding ? 5.5 : 0));
     const flow = st.gliding ? 1 : 0;
     const leanC = st.lean;
-    const anchorY = 1.34 * Math.cos(leanC);
-    const anchorZ = 1.34 * Math.sin(leanC);
+    const anchorY = 1.00 * Math.cos(leanC);
+    const anchorZ = 1.00 * Math.sin(leanC);
     for (let r = 0; r < this.capeRows; r++) {
       const v = r / (this.capeRows - 1);
-      const spread = 0.145 + v * v * 0.135 + v * 0.062;
-      const back = 0.090 + v * (0.135 + run * 0.5 + flow * 1.05);
-      const drop = v * (0.72 - flow * 0.26) * (1 - run * 0.12);
-      const flutter = Math.sin(this.capePhase + v * 4.2) * (0.03 + run * 0.06 + flow * 0.13) * v;
+      const spread = 0.132 + Math.pow(v, 1.22) * 0.300 + flow * v * v * 0.085;
+      const drop = v * (0.42 - flow * 0.13) * (1 - run * 0.07);
+      const back = v * (0.015 + run * 0.16 + flow * 0.34);
+      const flutter = Math.sin(this.capePhase + v * 4.2) * (0.010 + run * 0.03 + flow * 0.07) * v;
       for (let c = 0; c < this.capeCols; c++) {
-        const u = (c / (this.capeCols - 1)) * 2 - 1;
-        const wave = Math.sin(this.capePhase * 1.15 + v * 5.0 + u * 1.6) * (0.025 + run * 0.05 + flow * 0.09) * v;
+        const u = c / (this.capeCols - 1);
+        const th = u * Math.PI * 2;
+        const fold = Math.cos(th * 9);
+        const rr = spread * (1 + 0.06 * fold * (0.4 + v));
+        const wave = Math.sin(this.capePhase * 1.1 + v * 4.6 + th * 1.6) * (0.012 + run * 0.03 + flow * 0.06) * v;
+        const tip = v > 0.74 ? -(0.5 + 0.5 * fold) * 0.062 * ((v - 0.74) / 0.26) : 0;
         const i3 = (r * this.capeCols + c) * 3;
-        const fold = Math.cos(u * 5.2 + v * 1.2) * (0.040 + v * 0.050);
-        carr[i3] = u * spread + wave * 0.8;
-        carr[i3 + 1] = anchorY - drop + flutter + Math.abs(u) * Math.abs(u) * (0.03 + v * 0.22);
-        carr[i3 + 2] = anchorZ - back + wave + fold - (1 - Math.abs(u)) * 0.06;
+        carr[i3] = Math.sin(th) * (rr + wave);
+        carr[i3 + 1] = anchorY - drop + flutter + tip;
+        carr[i3 + 2] = Math.cos(th) * (rr + wave) - back;
       }
     }
     cp.needsUpdate = true;
@@ -2407,14 +2369,14 @@ class SkyChild {
     for (let r = 0; r < this.capeRows; r++) {
       const v = r / (this.capeRows - 1);
       for (let c = 0; c < this.capeCols; c++) {
-        const u = (c / (this.capeCols - 1)) * 2 - 1;
-        // folds: darker where the cloth curves away, lighter on the crests
-        const foldShade = 0.66 + 0.46 * Math.max(0, Math.cos(u * 3.4 + v * 1.2));
-        const hem = 1 - v * 0.22;
+        const u = c / (this.capeCols - 1);
+        const fold = Math.cos(u * Math.PI * 2 * 9);
+        const foldShade = 0.80 + 0.30 * fold;
+        const top = 1.06 - v * 0.30;
         const i3 = (r * this.capeCols + c) * 3;
-        carr2[i3] = 0.60 * foldShade * hem;
-        carr2[i3 + 1] = 0.16 * foldShade * hem;
-        carr2[i3 + 2] = 0.10 * foldShade * hem;
+        carr2[i3] = 0.74 * foldShade * top;
+        carr2[i3 + 1] = 0.29 * foldShade * top;
+        carr2[i3 + 2] = 0.09 * foldShade * top;
       }
     }
     cc.needsUpdate = true;
@@ -2683,7 +2645,7 @@ const P = {
 P.pos.y = world.groundHeightAt(P.pos.x, P.pos.z) + 0.05;
 
 const cam = { yaw: Math.PI, pitch: 0.3, dist: 8.6, target: new THREE.Vector3() };
-cam.target.copy(P.pos).add(new THREE.Vector3(0, 1.8, 0));
+cam.target.copy(P.pos).add(new THREE.Vector3(0, 1.0, 0));
 
 const state = { started: false, paused: false, ended: false, time: 0, unlocked: { wave: true }, hints: {}, ending: null, bells: 0, bellsDone: false, inBeacon: false, bellLock: 0 };
 
@@ -3284,9 +3246,9 @@ function step(dt) {
   if (!dragOrLook && hSpeed > 2.5) {
     cam.yaw = dampAngle(cam.yaw, P.yaw, 1.9, dt);
   }
-  if (state.snapCam) cam.target.set(P.pos.x, P.pos.y + 1.75, P.pos.z);
+  if (state.snapCam) cam.target.set(P.pos.x, P.pos.y + 1.00, P.pos.z);
   cam.target.x = damp(cam.target.x, P.pos.x, 12, dt);
-  cam.target.y = damp(cam.target.y, P.pos.y + 1.75 + (state.inBeacon ? 0 : 0) + (P.gliding ? -0.15 : 0), 9, dt);
+  cam.target.y = damp(cam.target.y, P.pos.y + 1.00 + (P.gliding ? -0.10 : 0), 9, dt);
   cam.target.z = damp(cam.target.z, P.pos.z, 12, dt);
   }
 

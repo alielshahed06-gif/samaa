@@ -386,7 +386,7 @@ const ISLANDS = [
 
 const SHRINE = { x: 0, y: 150, z: -262, r: 34 };
 const BEACON_ISLAND_NAMES = ['الجزيرة الشرقية', 'الجزيرة الغربية', 'الجزيرة العالية'];
-const BEACON_CLEAR = 11;
+const BEACON_CLEAR = 16;
 
 // island top: a flattened hemisphere; the same numbers drive visuals and collision
 const CAP = { rMult: 1.02, yScale: 0.11, base: -0.45 };
@@ -789,6 +789,15 @@ function createWorld(scene, opts = {}) {
       addMote(px, domeHeight(island, px, pz) + 1.7 + mrnd() * 1.4, pz);
     }
   }
+  // higher aerial motes over the far islands — the reason to fly out
+  for (let i = 4; i < islands.length - 1; i++) {
+    const isl = islands[i];
+    for (let k = 0; k < 2; k++) {
+      const a = mrnd() * TAU, rr = isl.r * (0.3 + mrnd() * 0.35);
+      const px = isl.x + Math.cos(a) * rr, pz = isl.z + Math.sin(a) * rr;
+      addMote(px, domeHeight(isl, px, pz) + 6.5 + k * 4.5 + mrnd() * 2, pz);
+    }
+  }
   // aerial trail toward the shrine
   for (let i = 0; i < 16; i++) {
     const t = i / 15;
@@ -827,12 +836,12 @@ function createWorld(scene, opts = {}) {
     glowRing.position.y = 0.12;
     g.add(glowRing);
     const cMat = new THREE.MeshStandardMaterial({ color: 0x2a3550, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.35, metalness: 0.1, flatShading: true });
-    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.35, 0), cMat);
-    crystal.position.y = 4.1;
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), cMat);
+    crystal.position.y = 4.3;
     g.add(crystal);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffe3a8, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
-    halo.scale.setScalar(6.5);
-    halo.position.y = 4.1;
+    halo.scale.setScalar(5.6);
+    halo.position.y = 4.3;
     g.add(halo);
     const warm = new THREE.PointLight(0xffa552, 0, 20, 1.7);
     warm.position.y = 4.2;
@@ -862,6 +871,57 @@ function createWorld(scene, opts = {}) {
       }
     });
   });
+
+  // ---------- wind bells: fly through them in order 1-2-3 to wake the light ----------
+  const BELL_DEFS = [
+    { x: 76,  y: 34,  z: -72,  n: 1 },
+    { x: -82, y: 44,  z: -72,  n: 2 },
+    { x: 8,   y: 88,  z: -150, n: 3 }
+  ];
+  const bells = [];
+  BELL_DEFS.forEach((def, bi) => {
+    const g = new THREE.Group();
+    g.position.set(def.x, def.y, def.z);
+    group.add(g);
+    const hoopMat = new THREE.MeshStandardMaterial({ color: 0xe8d6a8, emissive: 0xffb454, emissiveIntensity: 0.25, roughness: 0.45, metalness: 0.3, flatShading: true });
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(3.0, 0.2, 8, 26), hoopMat);
+    g.add(hoop);
+    const bellMat = new THREE.MeshStandardMaterial({ color: 0xf3d79a, emissive: 0xffb454, emissiveIntensity: 0.5, roughness: 0.4, metalness: 0.4, flatShading: true });
+    const bell = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.5, 8, 1, true), bellMat);
+    bell.position.y = -0.15;
+    g.add(bell);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd9a0, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.55 }));
+    halo.scale.setScalar(7);
+    g.add(halo);
+    const dots = [];
+    for (let k = 0; k < def.n; k++) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff0c8 }));
+      d.position.set((k - (def.n - 1) / 2) * 0.9, 3.8, 0);
+      g.add(d); dots.push(d);
+    }
+    const reward = [];
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * TAU;
+      addMote(def.x + Math.cos(a) * 5.2, def.y + Math.sin(a) * 1.4, def.z + Math.sin(a) * 5.2);
+      const m = motes[motes.length - 1];
+      m.hidden = true; m.group.visible = false;
+      reward.push(m);
+    }
+    bells.push({
+      id: 'bell' + bi, n: def.n, baseY: def.y, group: g, hoop, hoopMat, bell, bellMat, halo, dots, reward, ringed: false,
+      setRinged(on) {
+        this.ringed = !!on;
+        hoopMat.emissiveIntensity = on ? 1.1 : 0.25;
+        bellMat.emissiveIntensity = on ? 1.4 : 0.5;
+        halo.material.opacity = on ? 0.95 : 0.55;
+        halo.scale.setScalar(on ? 11 : 7);
+      }
+    });
+  });
+
+  function openBellReward() {
+    for (const b of bells) b.reward.forEach(m => { m.hidden = false; m.group.visible = true; });
+  }
 
   // ---------- spirit stones (emote unlocks) ----------
   const spirits = [];
@@ -948,11 +1008,11 @@ function createWorld(scene, opts = {}) {
     transparent: true, opacity: 0.92, flatShading: true
   });
   const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.7, 0), crystalMat);
-  crystal.position.y = 6.4;
+  crystal.position.y = 4.3;
   temple.add(crystal);
   const crystalHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd08a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.4 }));
   crystalHalo.scale.setScalar(10);
-  crystal.position.y = 6.4;
+  crystal.position.y = 4.3;
   crystal.add(crystalHalo);
 
   const ringMat = new THREE.MeshBasicMaterial({ color: 0xffe0a8, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
@@ -1128,8 +1188,15 @@ function createWorld(scene, opts = {}) {
     // beacons
     for (const b of beacons) {
       b.crystal.rotation.y += dt * (b.lit ? 0.9 : 0.25);
-      b.crystal.position.y = 2.9 + Math.sin(t * 1.3 + b.pos.x) * 0.14;
+      b.crystal.position.y = 4.3 + Math.sin(t * 1.3 + b.pos.x) * 0.18;
       if (b.lit) { b.halo.material.opacity = 0.14 + Math.sin(t * 2.6) * 0.04; b.warm.intensity = 7.2 + Math.sin(t * 3.1) * 0.9; b.ringMat.opacity = 0.24 + Math.sin(t * 1.7) * 0.06; }
+    }
+    // wind bells
+    for (const b of bells) {
+      b.group.position.y = b.baseY + Math.sin(t * 0.9 + b.n) * 0.3;
+      b.group.rotation.y += dt * (b.ringed ? 0.7 : 0.14);
+      b.bell.rotation.y += dt * (b.ringed ? 1.8 : 0.45);
+      if (b.ringed) b.halo.material.opacity = 0.8 + Math.sin(t * 3.4) * 0.15;
     }
     // shrine
     crystal.rotation.y += dt * (endT >= 0 ? 1.5 : 0.6);
@@ -1219,12 +1286,13 @@ function createWorld(scene, opts = {}) {
   function reset() {
     for (const m of motes) { m.collected = false; m.group.visible = true; }
     for (const s of spirits) { s.collected = false; s.group.visible = true; }
+    for (const b of bells) { b.setRinged(false); b.reward.forEach(m => { m.hidden = true; m.group.visible = false; }); }
     setProgress(0);
   }
 
   return {
     group, islands, motes, spirits, shrine, sky, stars, sun, wisp,
-    groundHeightAt, nearestMote, update, setProgress, reset, glowTex, playEnding, beacons,
+    groundHeightAt, nearestMote, update, setProgress, reset, glowTex, playEnding, beacons, bells, openBellReward,
     get endingTime() { return endT; },
     get progress() { return progress; },
     SHRINE
@@ -1851,7 +1919,7 @@ P.pos.y = world.groundHeightAt(P.pos.x, P.pos.z) + 0.05;
 const cam = { yaw: Math.PI, pitch: 0.3, dist: 8.6, target: new THREE.Vector3() };
 cam.target.copy(P.pos).add(new THREE.Vector3(0, 1.8, 0));
 
-const state = { started: false, paused: false, ended: false, time: 0, unlocked: { wave: true }, hints: {}, ending: null };
+const state = { started: false, paused: false, ended: false, time: 0, unlocked: { wave: true }, hints: {}, ending: null, bells: 0, bellsDone: false, inBeacon: false, bellLock: 0 };
 
 // ---------------- save / load ----------------
 function save() {
@@ -1861,6 +1929,8 @@ function save() {
       spirits: world.spirits.filter(s => s.collected).map(s => s.emote),
       carried: P.carried,
       beacons: world.beacons.filter(b => b.lit).map(b => b.id),
+      bells: state.bells,
+      bellsDone: state.bellsDone,
       delivered: P.delivered,
       unlocked: state.unlocked,
       time: state.time,
@@ -1887,6 +1957,10 @@ function load() {
   if (Array.isArray(data.beacons)) {
     data.beacons.forEach(id => { const b = world.beacons.find(x => x.id === id); if (b) b.setLit(true); });
   }
+  state.bells = clamp(data.bells || 0, 0, world.bells.length);
+  state.bellsDone = !!data.bellsDone;
+  for (let i = 0; i < state.bells; i++) world.bells[i].setRinged(true);
+  if (state.bellsDone) world.openBellReward();
   world.setProgress(P.delivered / GOAL);
   if (P.delivered >= GOAL) {
     P.freeFlight = true;
@@ -2160,7 +2234,9 @@ function checkSpirits() {
 }
 
 function checkBeacons() {
+  state.inBeacon = false;
   for (const b of world.beacons) {
+    if (Math.hypot(P.pos.x - b.pos.x, P.pos.z - b.pos.z) < 9.5 && Math.abs(P.pos.y - b.pos.y) < 9) state.inBeacon = true;
     if (b.lit) continue;
     const dxz = Math.hypot(P.pos.x - b.pos.x, P.pos.z - b.pos.z);
     if (dxz > 8.2 || Math.abs(P.pos.y - b.pos.y) > 12) continue;
@@ -2174,6 +2250,40 @@ function checkBeacons() {
       state.hints.beaconNeed = true;
       toast('برج النور محتاج ٣ نور من اللي معاك', 3400);
     }
+  }
+}
+
+function checkBells() {
+  state.bc = (state.bc || 0) + 1;
+  if (state.bellsDone) return;
+  if (state.bellLock > 0) return;
+  for (let i = 0; i < world.bells.length; i++) {
+    const b = world.bells[i];
+    if (b.ringed) continue;
+    if (b.group.position.distanceTo(P.pos) > 4.6) continue;
+    if (i === state.bells) {
+      state.bells = i + 1;
+      b.setRinged(true);
+      sound.chime(2 + i);
+      save();
+      if (state.bells >= world.bells.length) {
+        state.bellsDone = true;
+        world.openBellReward();
+        sound.shrine();
+        toast('أجراس الريح صحّيت ✧ — نور كتير ظهر حواليهم', 4200);
+        save();
+      } else {
+        toast(`جرس الريح ${i + 1} ✧ — دوّر على اللي بعده`, 3000);
+      }
+    } else {
+      for (let k = 0; k < world.bells.length; k++) world.bells[k].setRinged(false);
+      state.bells = 0;
+      state.bellLock = 1.4;
+      sound.chime(0);
+      toast('الترتيب غلط — ابدأ من الجرس الأول', 3000);
+      save();
+    }
+    return;
   }
 }
 
@@ -2385,6 +2495,8 @@ function step(dt) {
   checkSpirits();
   checkShrine();
   checkBeacons();
+  checkBells();
+  if (state.bellLock > 0) state.bellLock = Math.max(0, state.bellLock - dt);
 
   // tutorial beats
   if (!P.grounded && P.vel.y > 1) once('firstAir', 'وانت طاير: دوس مسافة تاني = دفعة لفوق');
@@ -2406,7 +2518,7 @@ function step(dt) {
     cam.yaw = dampAngle(cam.yaw, P.yaw, 1.9, dt);
   }
   cam.target.x = damp(cam.target.x, P.pos.x, 12, dt);
-  cam.target.y = damp(cam.target.y, P.pos.y + 1.75 + (P.gliding ? -0.15 : 0), 9, dt);
+  cam.target.y = damp(cam.target.y, P.pos.y + 1.75 + (state.inBeacon ? 0 : 0) + (P.gliding ? -0.15 : 0), 9, dt);
   cam.target.z = damp(cam.target.z, P.pos.z, 12, dt);
   }
 
@@ -2429,6 +2541,7 @@ function step(dt) {
   camera.position.z = damp(camera.position.z, desiredCamPos.z, 22, dt);
   camera.lookAt(cam.target);
 
+  if (state.pinPos) { P.pos.copy(state.pinPos); P.vel.set(0, 0, 0); P.grounded = false; }
   world.update(dt, state.time, P.pos, camera.position);
   updateHUD();
 }
@@ -2517,6 +2630,52 @@ if (q.has('sim')) {
 if (q.has('rel')) setTimeout(() => { jumpHeld = false; }, parseFloat(q.get('rel')) * 1000 || 3000);
 if (q.has('probe')) setInterval(() => { document.title = 'em=' + world.beacons[0].cMat.emissive.getHexString() + ' col=' + world.beacons[0].cMat.color.getHexString() + ' int=' + world.beacons[0].cMat.emissiveIntensity + ' wl=' + world.beacons[0].warm.intensity.toFixed(1) + ' lit=' + world.beacons.filter(x => x.lit).length + ' probe y=' + P.pos.y.toFixed(1) + ' e=' + P.energy.toFixed(1) + ' g=' + (P.gliding ? 1 : 0) + ' vy=' + P.vel.y.toFixed(1) + ' gr=' + (P.grounded ? 1 : 0); }, 120);
 if (q.has('carried')) P.carried = clamp(parseInt(q.get('carried')) || 0, 0, 99);
+if (q.has('bells')) {
+  state.bells = clamp(parseInt(q.get('bells')) || 0, 0, world.bells.length);
+  for (let i = 0; i < state.bells; i++) world.bells[i].setRinged(true);
+  if (state.bells >= world.bells.length) { state.bellsDone = true; world.openBellReward(); }
+}
+if (q.has('bell')) {
+  const bi = clamp(parseInt(q.get('bell')) || 0, 0, world.bells.length - 1);
+  const bb = world.bells[bi];
+  if (bb) {
+    P.pos.set(bb.group.position.x, bb.group.position.y - 1.2, bb.group.position.z + 13);
+    P.vel.set(0, 0, 0); P.grounded = false; P.gliding = true; jumpHeld = true; P.energy = 100;
+    cam.yaw = 0; cam.target.copy(P.pos);
+  }
+}
+if (q.has('pin')) {
+  const pv = q.get('pin');
+  const pb = pv === 'beacon' ? { group: { position: world.beacons[0].pos } } : world.bells[clamp(parseInt(pv) || 0, 0, world.bells.length - 1)];
+  if (pb) {
+    state.pinPos = new THREE.Vector3(pb.group.position.x, pb.group.position.y - 0.6, pb.group.position.z - 15);
+    P.pos.copy(state.pinPos); P.vel.set(0, 0, 0);
+    cam.yaw = 0; cam.dist = q.has('dist') ? clamp(parseFloat(q.get('dist')) || 10, 5, 40) : 10; cam.pitch = 0.24; cam.target.copy(P.pos);
+  }
+}
+if (q.has('btest')) {
+  const order = (q.get('btest') || '').split('').map(Number).filter(n => n >= 0 && n < 3);
+  let bk = 0, ticks = 0;
+  const iv = setInterval(() => {
+    ticks++;
+    if (state.bells >= order.length || ticks > 260) {
+      document.title = 'BTEST bells=' + state.bells + ' done=' + (state.bellsDone ? 1 : 0) + ' ringed=' + world.bells.filter(b => b.ringed).length + ' revealed=' + world.bells.reduce((a, b) => a + b.reward.filter(m => !m.hidden).length, 0) + ' ticks=' + ticks + ' d1=' + world.bells[1].group.position.distanceTo(P.pos).toFixed(1) + ' ppos=' + P.pos.toArray().map(v => v.toFixed(1)).join(',') + ' lock=' + state.bellLock.toFixed(2) + ' bk=' + bk + ' r=' + world.bells.map(b => b.ringed ? 1 : 0).join('') + ' bc=' + (state.bc || 0) + ' sb=' + state.bells;
+      clearInterval(iv);
+      return;
+    }
+    if (state.bells !== bk) return;
+    const bb = world.bells[order[bk]];
+    state.pinPos = new THREE.Vector3(bb.group.position.x, bb.group.position.y, bb.group.position.z);
+    P.pos.copy(state.pinPos);
+    P.vel.set(0, 0, 0);
+    bk++;
+    checkBells();
+  }, 80);
+}
+if (q.has('bprobe')) setInterval(() => {
+  const b0 = world.bells[0];
+  document.title = 'bells=' + state.bells + ' done=' + (state.bellsDone ? 1 : 0) + ' ringed=' + world.bells.filter(b => b.ringed).length + ' motes=' + world.motes.length + ' y=' + P.pos.y.toFixed(1) + ' kids=' + (b0 ? b0.group.children.length : -1) + ' bpos=' + (b0 ? [b0.group.position.x, b0.group.position.y, b0.group.position.z].map(v => v.toFixed(1)).join(',') : 'none') + ' vis=' + (b0 ? b0.group.visible : 'x');
+}, 120);
 if (q.has('tp')) {
   const t = q.get('tp');
   if (t === 'shrine') { P.pos.set(world.SHRINE.x + 2, world.SHRINE.y + 3, world.SHRINE.z + 30); P.vel.set(0, 0, 0); P.grounded = false; }

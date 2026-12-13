@@ -2342,25 +2342,35 @@ class SkyChild {
     this.capePhase += dt * (2.0 + run * 5.0 + (st.gliding ? 5.5 : 0));
     const flow = st.gliding ? 1 : 0;
     const leanC = st.lean;
-    const anchorY = 1.00 * Math.cos(leanC);
-    const anchorZ = 1.00 * Math.sin(leanC);
+    // The top edge of the cape is pinned to the neck. It never moves: the
+    // body lean only changes the direction the cloth trails, so in flight the
+    // cape streams out behind the shoulders instead of folding onto the legs.
+    const cL = Math.cos(leanC), sL = Math.sin(leanC);
+    const anchorY = 1.005 * cL;
+    const anchorZ = 1.005 * sL + 0.02 * cL;
+    let dY = -cL * (1 - flow * 0.55) + flow * 0.16;
+    let dZ = -sL * (1 - flow * 0.25) - flow * 0.80;
+    const dLen = Math.hypot(dY, dZ) || 1;
+    const dnY = dY / dLen, dnZ = dZ / dLen;
     for (let r = 0; r < this.capeRows; r++) {
       const v = r / (this.capeRows - 1);
       const spread = 0.132 + Math.pow(v, 1.22) * 0.300 + flow * v * v * 0.085;
-      const drop = v * (0.42 - flow * 0.13) * (1 - run * 0.07);
-      const back = v * (0.015 + run * 0.16 + flow * 0.34);
-      const flutter = Math.sin(this.capePhase + v * 4.2) * (0.010 + run * 0.03 + flow * 0.07) * v;
+      const drop = v * (0.42 - flow * 0.10) * (1 - run * 0.07);
+      const back = v * (0.012 + run * 0.06 + flow * 0.06);
+      const flutter = Math.sin(this.capePhase + v * 4.2) * (0.010 + run * 0.03 + flow * 0.06) * v;
       for (let c = 0; c < this.capeCols; c++) {
         const u = c / (this.capeCols - 1);
         const th = u * Math.PI * 2;
         const fold = Math.cos(th * 9);
         const rr = spread * (1 + 0.06 * fold * (0.4 + v));
         const wave = Math.sin(this.capePhase * 1.1 + v * 4.6 + th * 1.6) * (0.012 + run * 0.03 + flow * 0.06) * v;
-        const tip = v > 0.74 ? -(0.5 + 0.5 * fold) * 0.062 * ((v - 0.74) / 0.26) : 0;
+        const tipMag = v > 0.74 ? (0.5 + 0.5 * fold) * 0.062 * ((v - 0.74) / 0.26) : 0;
+        const d = drop + tipMag;
+        const radial = rr + wave;
         const i3 = (r * this.capeCols + c) * 3;
-        carr[i3] = Math.sin(th) * (rr + wave);
-        carr[i3 + 1] = anchorY - drop + flutter + tip;
-        carr[i3 + 2] = Math.cos(th) * (rr + wave) - back;
+        carr[i3] = Math.sin(th) * radial;
+        carr[i3 + 1] = anchorY + dnY * d + Math.cos(th) * radial * (-dnZ) + flutter;
+        carr[i3 + 2] = anchorZ + dnZ * d + Math.cos(th) * radial * dnY - back;
       }
     }
     cp.needsUpdate = true;
@@ -3116,7 +3126,7 @@ function step(dt) {
   P.timeSinceJump += dt;
 
   if (P.grounded) {
-    P.energy = Math.min(100, P.energy + 26 * dt);
+    P.energy = Math.min(100, P.energy + 42 * dt);
   }
 
   // jump / take-off / flap
@@ -3135,7 +3145,7 @@ function step(dt) {
     } else if (P.flapCd <= 0 && (P.energy > 4 || P.freeFlight)) {
       // optional mid-air flap: a lift boost on top of gliding
       P.vel.y = Math.max(P.vel.y, 9.6);
-      if (!P.freeFlight) P.energy = Math.max(0, P.energy - 6);
+      if (!P.freeFlight) P.energy = Math.max(0, P.energy - 3);
       P.flapCd = 0.3;
       P.timeSinceJump = 0;
       sound.flap();
@@ -3162,8 +3172,12 @@ function step(dt) {
 
   if (!P.grounded) {
     if (P.gliding) {
-      P.vel.y = damp(P.vel.y, -0.55, 3.2, dt);
-      if (!P.freeFlight) P.energy = Math.max(0, P.energy - 1.8 * dt);
+      // Holding up (arrow up, W, or the stick pushed forward) climbs; a level
+      // glide only sinks gently. Energy is a long budget, not a few seconds.
+      const climbIn = Math.max(0, move.z);
+      const climbRate = -0.40 + climbIn * 7.4;
+      P.vel.y = damp(P.vel.y, climbRate, climbIn > 0.1 ? 4.6 : 3.2, dt);
+      if (!P.freeFlight) P.energy = Math.max(0, P.energy - (0.40 + climbIn * 1.05) * dt);
       if (P.energy <= 0) { P.gliding = false; toast('الطاقة خلصت — اهبط على جزيرة'); }
     } else {
       P.vel.y -= 22 * dt;

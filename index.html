@@ -511,11 +511,32 @@ function createWorld(scene, opts = {}) {
   const matRock = new THREE.MeshStandardMaterial({ color: 0x9d9a8e, roughness: 0.95, metalness: 0.0 });
   const matRockDark = new THREE.MeshStandardMaterial({ color: 0x8b8778, roughness: 1.0 });
   const matGrass = new THREE.MeshStandardMaterial({ color: 0x8ecb6e, roughness: 0.92, emissive: 0x12331a, emissiveIntensity: 0.18 });
-  const matGrassCap = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, emissive: 0x0d2612, emissiveIntensity: 0.12 });
+  const matGrassCap = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, emissive: 0x0d2612, emissiveIntensity: 0.1 });
   const matGrassDeep = new THREE.MeshStandardMaterial({ color: 0x5fa864, roughness: 0.95 });
   const matTrunk = new THREE.MeshStandardMaterial({ color: 0x6f4d38, roughness: 1.0 });
-  const matLeaf = new THREE.MeshStandardMaterial({ color: 0x4f9a5a, roughness: 0.9 });
-  const matLeaf2 = new THREE.MeshStandardMaterial({ color: 0x74bd6e, roughness: 0.9 });
+  const leafTexture = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 128, 128);
+    const rr = mulberry32(57);
+    for (let i = 0; i < 90; i++) {
+      const x = rr() * 128, y = rr() * 128, r = 4 + rr() * 15;
+      const dark = rr() < 0.5;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, dark ? 'rgba(72,108,64,0.55)' : 'rgba(255,255,235,0.5)');
+      g.addColorStop(1, dark ? 'rgba(72,108,64,0)' : 'rgba(255,255,235,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.284); ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    return tex;
+  })();
+  const matLeaf = new THREE.MeshStandardMaterial({ color: 0x4f9a5a, map: leafTexture, roughness: 0.9 });
+  const matLeaf2 = new THREE.MeshStandardMaterial({ color: 0x74bd6e, map: leafTexture, roughness: 0.9 });
+  const matLeaf3 = new THREE.MeshStandardMaterial({ color: 0x3d8552, map: leafTexture, roughness: 0.92 });
+  const matLeaf4 = new THREE.MeshStandardMaterial({ color: 0x8ec96b, map: leafTexture, roughness: 0.9 });
   const matGlowLeaf = new THREE.MeshStandardMaterial({ color: 0xffd79a, emissive: 0xffb45c, emissiveIntensity: 0.5, roughness: 0.7 });
   const matStone = new THREE.MeshStandardMaterial({ color: 0xd9d2c2, roughness: 0.85 });
   const matStoneWarm = new THREE.MeshStandardMaterial({ color: 0xc9b596, roughness: 0.9 });
@@ -578,7 +599,7 @@ function createWorld(scene, opts = {}) {
       const py = domeHeight(island, px, pz) - 0.2;
       const s = 0.8 + rnd() * 0.7;
       const type = rnd() < 0.22 ? 2 : (rnd() < 0.5 ? 1 : 0);
-      treeMats.push({ pos: new THREE.Vector3(px, py, pz), scale: s, rot: rnd() * TAU, type: (data.glow && i < data.glow) ? 2 : type });
+      treeMats.push({ pos: new THREE.Vector3(px, py, pz), scale: s, rot: rnd() * TAU, variant: i, type: (data.glow && i < data.glow) ? 2 : type });
       // rocks near trees
       if (rnd() < 0.5) {
         rockMats.push({ pos: new THREE.Vector3(px + (rnd() - 0.5) * 3, py, pz + (rnd() - 0.5) * 3), scale: 0.35 + rnd() * 0.8, rot: rnd() * TAU });
@@ -596,18 +617,7 @@ function createWorld(scene, opts = {}) {
         scale: 0.6 + rnd() * 0.7, rot: rnd() * TAU, gold: rnd() < 0.35
       });
     }
-    const tufts = Math.round(data.r * (data.r > 30 ? 260 : 80));
-    for (let i = 0; i < tufts; i++) {
-      const a = rnd() * TAU;
-      const rr = Math.sqrt(rnd()) * data.r * 0.94;
-      const px = data.x + Math.cos(a) * rr;
-      const pz = data.z + Math.sin(a) * rr;
-      if (BEACON_ISLAND_NAMES.indexOf(data.name) >= 0 && Math.hypot(px - data.x, pz - data.z) < BEACON_CLEAR * 0.75) continue;
-      if (pathDist(island, px, pz) < 2.4) continue;
-      const gy = domeHeight(island, px, pz);
-      if (gy < -9000) continue;
-      grassMats.push({ pos: new THREE.Vector3(px, gy - 0.05, pz), scale: 0.26 + rnd() * 0.2, rot: rnd() * TAU });
-    }
+
     for (let i = 0; i < 3; i++) {
       const a = rnd() * TAU;
       const rr = data.r * (1.15 + rnd() * 0.5);
@@ -665,18 +675,47 @@ function createWorld(scene, opts = {}) {
     return Math.sqrt(best);
   }
 
+  function groundTexture() {
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#e9f2e2';
+    ctx.fillRect(0, 0, size, size);
+    const rr = mulberry32(613);
+    for (let i = 0; i < 260; i++) {
+      const x = rr() * size, y = rr() * size, r = 6 + rr() * 26;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      const dark = rr() < 0.5;
+      g.addColorStop(0, dark ? 'rgba(158,186,138,.7)' : 'rgba(255,255,236,.72)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    }
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = rr() < 0.5 ? 'rgba(170,196,150,.35)' : 'rgba(250,255,238,.4)';
+      const x = rr() * size, y = rr() * size;
+      ctx.fillRect(x, y, 1 + rr() * 2, 1 + rr() * 3);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   function buildTerrain(island) {
     const R = island.r * CAP.rMult;
     const rings = Math.max(16, Math.min(64, Math.round(island.r * 1.7)));
     const sectors = Math.max(32, Math.min(96, Math.round(island.r * 2.4)));
-    const pos = [], col = [], idx = [];
-    const cA = new THREE.Color(0x6bb457), cB = new THREE.Color(0x468f4b);
-    const cC = new THREE.Color(0xa6d97c), cDirt = new THREE.Color(0xa98a5f);
+    const pos = [], col = [], uv = [], idx = [];
+    const cA = new THREE.Color(0x5da84c), cB = new THREE.Color(0x3f8a45);
+    const cC = new THREE.Color(0x9bd272), cDirt = new THREE.Color(0xa98a5f);
     const tmp = new THREE.Color();
 
     const pushVert = (x, z) => {
       const y = terrainHeight(island, x, z);
       pos.push(x, y, z);
+      uv.push(x / 7, z / 7);
       const n = fbm2(x * 0.9, z * 0.9, island.seed + 5.5);
       const n2 = fbm2(x * 2.6, z * 2.6, island.seed + 31.7);
       tmp.copy(cA).lerp(cB, Math.min(1, Math.max(0, n * 1.35)));
@@ -711,8 +750,10 @@ function createWorld(scene, opts = {}) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx);
     geo.computeVertexNormals();
+    if (!matGrassCap.map) { matGrassCap.map = groundTexture(); matGrassCap.needsUpdate = true; }
     const m = new THREE.Mesh(geo, matGrassCap);
     m.castShadow = true;
     m.receiveShadow = true;
@@ -725,7 +766,20 @@ function createWorld(scene, opts = {}) {
 
   // instanced trees
   const trunkGeo = new THREE.CylinderGeometry(0.2, 0.34, 1.8, 7);
-  const leafGeo = new THREE.IcosahedronGeometry(1, 1);
+  const leafGeo = (() => {
+    const g = new THREE.IcosahedronGeometry(1, 2);
+    const p = g.attributes.position;
+    const rr = mulberry32(77);
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      const n = 0.92 + rr() * 0.16;
+      v.multiplyScalar(n);
+      p.setXYZ(i, v.x, v.y * 0.94, v.z);
+    }
+    g.computeVertexNormals();
+    return g;
+  })();
   const rockGeo = new THREE.IcosahedronGeometry(1, 1);
   // rounded rock: push vertices around a little so it never reads as a sphere
   {
@@ -750,9 +804,9 @@ function createWorld(scene, opts = {}) {
       const h = 52 + rr() * 68;
       const bend = (rr() - 0.5) * 46;
       const g = ctx.createLinearGradient(0, 128, 0, 128 - h);
-      g.addColorStop(0, 'rgba(88,146,66,1)');
-      g.addColorStop(0.55, 'rgba(134,190,92,1)');
-      g.addColorStop(1, 'rgba(198,232,150,1)');
+      g.addColorStop(0, 'rgba(136,190,96,1)');
+      g.addColorStop(0.55, 'rgba(176,220,124,1)');
+      g.addColorStop(1, 'rgba(228,244,186,1)');
       ctx.strokeStyle = g;
       ctx.lineWidth = 2 + rr() * 2.4;
       ctx.beginPath();
@@ -783,10 +837,11 @@ function createWorld(scene, opts = {}) {
     return g;
   })();
   const matGrassTuft = new THREE.MeshStandardMaterial({
-    map: grassTuftTexture(), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.95, metalness: 0
+    map: grassTuftTexture(), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.95, metalness: 0,
+    emissive: 0x4e8a38, emissiveIntensity: 0.55
   });
 
-  const trunkList = [], leafList = [], leaf2List = [], pineList = [], glowList = [];
+  const trunkList = [], leafList = [], leaf2List = [], pineList = [], glowList = [], leafAltList = [];
   for (const t of treeMats) {
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, t.rot, 0));
@@ -812,7 +867,7 @@ function createWorld(scene, opts = {}) {
       const ml = new THREE.Matrix4().compose(
         new THREE.Vector3(t.pos.x, t.pos.y + 2.2 * t.scale, t.pos.z), q,
         new THREE.Vector3(1.25 * t.scale, 1.0 * t.scale, 1.25 * t.scale));
-      leafList.push(ml);
+      if (t.variant % 2 === 0) leafList.push(ml); else leafAltList.push(ml);
       const ml2 = new THREE.Matrix4().compose(
         new THREE.Vector3(t.pos.x + 0.85 * t.scale, t.pos.y + 1.7 * t.scale, t.pos.z + 0.35 * t.scale), q,
         new THREE.Vector3(0.78 * t.scale, 0.66 * t.scale, 0.78 * t.scale));
@@ -849,14 +904,84 @@ function createWorld(scene, opts = {}) {
   addInstanced(trunkGeo, matTrunk, trunkList);
   addInstanced(leafGeo, matLeaf, leafList);
   addInstanced(leafGeo, matLeaf2, leaf2List);
+  addInstanced(leafGeo, matLeaf3, leafAltList);
   addInstanced(leafGeo, matLeaf, pineList);
   addInstanced(leafGeo, matGlowLeaf, glowList);
   addInstanced(rockGeo, matRockDark, rockMats.map(r => new THREE.Matrix4().compose(
     r.pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(r.rot, r.rot * 1.7, r.rot * 0.6)),
     new THREE.Vector3(r.scale, r.scale * 0.8, r.scale))));
-  addInstanced(grassTuftGeo, matGrassTuft, grassMats.map(g => new THREE.Matrix4().compose(
-    g.pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, g.rot, 0)),
-    new THREE.Vector3(g.scale * 1.75, g.scale, g.scale * 1.75))), false);
+  // ---------- grass field: dense turf that follows the player, fades at its edge ----------
+  const GRASS_N = lowQuality ? 3600 : 9000;
+  const GRASS_R = 30;
+  const grassField = new THREE.InstancedMesh(grassTuftGeo, matGrassTuft, GRASS_N);
+  grassField.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  grassField.frustumCulled = false;
+  grassField.castShadow = false;
+  grassField.receiveShadow = false;
+  group.add(grassField);
+
+  const grassSeeds = [];
+  {
+    const rr = mulberry32(313);
+    for (let i = 0; i < GRASS_N; i++) {
+      const a = rr() * TAU;
+      const rad = Math.pow(rr(), 0.85) * GRASS_R;
+      grassSeeds.push({ a, rad, rot: rr() * TAU, sc: 0.10 + rr() * 0.13, tint: 0.84 + rr() * 0.34, lean: (rr() - 0.5) * 0.3 });
+    }
+    const c = new THREE.Color();
+    for (let i = 0; i < GRASS_N; i++) {
+      const t = grassSeeds[i].tint;
+      c.setRGB(0.86 * t + 0.12, 1.0 * t + 0.06, 0.74 * t + 0.1);
+      grassField.setColorAt(i, c);
+    }
+    if (grassField.instanceColor) grassField.instanceColor.needsUpdate = true;
+  }
+
+  const grassCenter = new THREE.Vector3(1e9, 0, 1e9);
+  const gCol = new THREE.Color();
+  const TURF = new THREE.Color(0.54, 0.78, 0.44);
+  const gM4 = new THREE.Matrix4(), gQ = new THREE.Quaternion(), gE = new THREE.Euler();
+  const gV = new THREE.Vector3(), gS = new THREE.Vector3();
+  let grassPending = true, grassCursor = 0;
+
+  function placeGrassChunk(from, to, px, pz) {
+    for (let i = from; i < to; i++) {
+      const g = grassSeeds[i];
+      const x = px + Math.cos(g.a) * g.rad;
+      const z = pz + Math.sin(g.a) * g.rad;
+      const gy = groundHeightAt(x, z);
+      const fade = Math.max(0, Math.min(1, (GRASS_R - g.rad) / (GRASS_R * 0.55)));
+      const s = gy > -9000 ? g.sc * (0.42 + 0.58 * fade) : 0;
+      const t = g.tint;
+      gCol.setRGB(0.86 * t + 0.12, 1.0 * t + 0.06, 0.74 * t + 0.1);
+      const mix = 1 - fade;
+      gCol.lerp(TURF, mix * mix * 0.85);
+      grassField.setColorAt(i, gCol);
+      gE.set(g.lean, g.rot, g.lean * 0.5);
+      gQ.setFromEuler(gE);
+      gV.set(x, gy - 0.03, z);
+      gS.set(s * 1.5, s, s * 1.5);
+      gM4.compose(gV, gQ, gS);
+      grassField.setMatrixAt(i, gM4);
+    }
+    grassField.instanceMatrix.needsUpdate = true;
+    if (grassField.instanceColor) grassField.instanceColor.needsUpdate = true;
+  }
+
+  function startGrassRebuild(px, pz) {
+    grassCenter.set(px, 0, pz);
+    grassCursor = 0;
+    grassPending = true;
+  }
+
+  function stepGrassRebuild() {
+    if (!grassPending) return;
+    const chunk = Math.ceil(GRASS_N / 6);
+    const to = Math.min(GRASS_N, grassCursor + chunk);
+    placeGrassChunk(grassCursor, to, grassCenter.x, grassCenter.z);
+    grassCursor = to;
+    if (grassCursor >= GRASS_N) grassPending = false;
+  }
 
   // ---------- clouds ----------
   const cloudTexes = [cloudTexture(3), cloudTexture(8), cloudTexture(21)];
@@ -1417,6 +1542,9 @@ function createWorld(scene, opts = {}) {
     wispState.vel.multiplyScalar(0.88);
     wispState.pos.addScaledVector(wispState.vel, dt * 3);
     wisp.position.copy(wispState.pos);
+    // grass turf follows the player, rebuilt a slice per frame
+    if (Math.hypot(playerPos.x - grassCenter.x, playerPos.z - grassCenter.z) > 7) startGrassRebuild(playerPos.x, playerPos.z);
+    stepGrassRebuild();
     wispHalo.material.opacity = 0.6 + Math.sin(t * 4) * 0.15;
     // stars stay hidden in daylight
     // sun follows camera for shadow focus

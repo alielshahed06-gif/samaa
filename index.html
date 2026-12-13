@@ -792,6 +792,68 @@ function createWorld(scene, opts = {}) {
     addMote(Math.cos(ang) * rad + Math.sin(t * 6) * 10, 20 + t * 120, -95 - t * 150 + Math.cos(ang) * rad * 0.6);
   }
 
+  // ---------- beacons: spend 3 carried lights to open a fresh cluster of light ----------
+  const BEACON_ISLANDS = ['الجزيرة الشرقية', 'الجزيرة الغربية', 'الجزيرة العالية'];
+  const beacons = [];
+  const beaconStoneMat = new THREE.MeshStandardMaterial({ color: 0x9aa6b8, roughness: 0.85, flatShading: true });
+  BEACON_ISLANDS.forEach((name, bi) => {
+    const isl = islands.find(i => i.name === name);
+    if (!isl) return;
+    const baseY = domeHeight(isl, isl.x, isl.z);
+    const g = new THREE.Group();
+    g.position.set(isl.x, baseY, isl.z);
+    group.add(g);
+    const stoneGeo = new THREE.CylinderGeometry(0.42, 0.62, 2.5, 6);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * TAU;
+      const st = new THREE.Mesh(stoneGeo, beaconStoneMat);
+      st.position.set(Math.cos(a) * 6.2, 1.15, Math.sin(a) * 6.2);
+      st.rotation.y = a + 0.3;
+      st.rotation.z = (mrnd() - 0.5) * 0.08;
+      g.add(st);
+    }
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffa552, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
+    const glowRing = new THREE.Mesh(new THREE.RingGeometry(5.5, 7.1, 48, 1), ringMat);
+    glowRing.rotation.x = -Math.PI / 2;
+    glowRing.position.y = 0.12;
+    g.add(glowRing);
+    const cMat = new THREE.MeshStandardMaterial({ color: 0x2a3550, emissive: 0x000000, emissiveIntensity: 0, roughness: 0.35, metalness: 0.1, flatShading: true });
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(2.0, 0), cMat);
+    crystal.position.y = 2.9;
+    g.add(crystal);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffe3a8, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
+    halo.scale.setScalar(13);
+    halo.position.y = 2.9;
+    g.add(halo);
+    const warm = new THREE.PointLight(0xffa552, 0, 34, 1.6);
+    warm.position.y = 3.0;
+    g.add(warm);
+    const reward = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + 0.4;
+      const px = isl.x + Math.cos(a) * 9.5, pz = isl.z + Math.sin(a) * 9.5;
+      addMote(px, domeHeight(isl, px, pz) + 2.0 + (i % 3) * 0.6, pz);
+      const m = motes[motes.length - 1];
+      m.hidden = true; m.group.visible = false;
+      reward.push(m);
+    }
+    beacons.push({
+      id: 'b' + bi, name, pos: new THREE.Vector3(isl.x, baseY + 2.1, isl.z),
+      crystal, cMat, halo, warm, ringMat, glowRing, reward, lit: false,
+      setLit(on) {
+        this.lit = !!on;
+        cMat.emissive.setHex(on ? 0xff6a10 : 0x000000);
+        cMat.emissiveIntensity = on ? 0.85 : 0;
+        cMat.color.setHex(on ? 0xffa855 : 0x2a3550);
+        halo.material.color.setHex(on ? 0xffb45c : 0xffe3a8);
+        halo.material.opacity = on ? 0.16 : 0;
+        warm.intensity = on ? 7 : 0;
+        ringMat.opacity = on ? 0.3 : 0;
+        this.reward.forEach(m => { m.hidden = !on; m.group.visible = !!on; });
+      }
+    });
+  });
+
   // ---------- spirit stones (emote unlocks) ----------
   const spirits = [];
   const spiritDefs = [
@@ -1054,6 +1116,12 @@ function createWorld(scene, opts = {}) {
       s.stone.rotation.y += dt * 0.7;
       s.stone.rotation.x += dt * 0.3;
     }
+    // beacons
+    for (const b of beacons) {
+      b.crystal.rotation.y += dt * (b.lit ? 0.9 : 0.25);
+      b.crystal.position.y = 2.9 + Math.sin(t * 1.3 + b.pos.x) * 0.14;
+      if (b.lit) { b.halo.material.opacity = 0.14 + Math.sin(t * 2.6) * 0.04; b.warm.intensity = 7.2 + Math.sin(t * 3.1) * 0.9; b.ringMat.opacity = 0.24 + Math.sin(t * 1.7) * 0.06; }
+    }
     // shrine
     crystal.rotation.y += dt * (endT >= 0 ? 1.5 : 0.6);
     crystal.position.y = 6.4 + Math.sin(t * 1.1) * 0.25;
@@ -1147,7 +1215,7 @@ function createWorld(scene, opts = {}) {
 
   return {
     group, islands, motes, spirits, shrine, sky, stars, sun, wisp,
-    groundHeightAt, nearestMote, update, setProgress, reset, glowTex, playEnding,
+    groundHeightAt, nearestMote, update, setProgress, reset, glowTex, playEnding, beacons,
     get endingTime() { return endT; },
     get progress() { return progress; },
     SHRINE
@@ -1783,6 +1851,7 @@ function save() {
       collected: world.motes.filter(m => m.collected).map(m => m.id),
       spirits: world.spirits.filter(s => s.collected).map(s => s.emote),
       carried: P.carried,
+      beacons: world.beacons.filter(b => b.lit).map(b => b.id),
       delivered: P.delivered,
       unlocked: state.unlocked,
       time: state.time,
@@ -1806,6 +1875,9 @@ function load() {
   P.delivered = clamp(data.delivered || 0, 0, GOAL);
   state.unlocked = Object.assign({ wave: true }, data.unlocked || {});
   state.time = data.time || 0;
+  if (Array.isArray(data.beacons)) {
+    data.beacons.forEach(id => { const b = world.beacons.find(x => x.id === id); if (b) b.setLit(true); });
+  }
   world.setProgress(P.delivered / GOAL);
   if (P.delivered >= GOAL) {
     P.freeFlight = true;
@@ -2049,7 +2121,7 @@ $('btnControls').addEventListener('click', () => {
 // ---------------- gameplay ----------------
 function collectMotes() {
   for (const m of world.motes) {
-    if (m.collected) continue;
+    if (m.collected || m.hidden) continue;
     const d = m.group.position.distanceTo(P.pos);
     if (d < 2.3) {
       m.collected = true;
@@ -2074,6 +2146,24 @@ function checkSpirits() {
       sound.emote();
       toast('اتفتح إيموت جديد: ' + ({ wave: 'تلويح', bow: 'انحناء', dance: 'رقص', sit: 'جلوس' }[s.emote] || s.emote));
       save();
+    }
+  }
+}
+
+function checkBeacons() {
+  for (const b of world.beacons) {
+    if (b.lit) continue;
+    const dxz = Math.hypot(P.pos.x - b.pos.x, P.pos.z - b.pos.z);
+    if (dxz > 7 || Math.abs(P.pos.y - b.pos.y) > 10) continue;
+    if (P.carried >= 3) {
+      P.carried -= 3;
+      b.setLit(true);
+      sound.chime(3);
+      toast('برج النور اتفتح ✧ — نور جديد حواليه', 3400);
+      save();
+    } else if (!state.hints.beaconNeed) {
+      state.hints.beaconNeed = true;
+      toast('برج النور محتاج ٣ نور من اللي معاك', 3400);
     }
   }
 }
@@ -2285,6 +2375,7 @@ function step(dt) {
   collectMotes();
   checkSpirits();
   checkShrine();
+  checkBeacons();
 
   // tutorial beats
   if (!P.grounded && P.vel.y > 1) once('firstAir', 'وانت طاير: دوس مسافة تاني = دفعة لفوق');
@@ -2415,13 +2506,14 @@ if (q.has('sim')) {
   document.title = 'sim y=' + P.pos.y.toFixed(1) + ' e=' + P.energy.toFixed(1) + ' g=' + (P.gliding ? 1 : 0) + ' vy=' + P.vel.y.toFixed(1) + ' gr=' + (P.grounded ? 1 : 0) + ' z=' + P.pos.z.toFixed(1);
 }
 if (q.has('rel')) setTimeout(() => { jumpHeld = false; }, parseFloat(q.get('rel')) * 1000 || 3000);
-if (q.has('probe')) setInterval(() => { document.title = 'probe y=' + P.pos.y.toFixed(1) + ' e=' + P.energy.toFixed(1) + ' g=' + (P.gliding ? 1 : 0) + ' vy=' + P.vel.y.toFixed(1) + ' gr=' + (P.grounded ? 1 : 0); }, 120);
+if (q.has('probe')) setInterval(() => { document.title = 'em=' + world.beacons[0].cMat.emissive.getHexString() + ' col=' + world.beacons[0].cMat.color.getHexString() + ' int=' + world.beacons[0].cMat.emissiveIntensity + ' wl=' + world.beacons[0].warm.intensity.toFixed(1) + ' lit=' + world.beacons.filter(x => x.lit).length + ' probe y=' + P.pos.y.toFixed(1) + ' e=' + P.energy.toFixed(1) + ' g=' + (P.gliding ? 1 : 0) + ' vy=' + P.vel.y.toFixed(1) + ' gr=' + (P.grounded ? 1 : 0); }, 120);
 if (q.has('carried')) P.carried = clamp(parseInt(q.get('carried')) || 0, 0, 99);
 if (q.has('tp')) {
   const t = q.get('tp');
   if (t === 'shrine') { P.pos.set(world.SHRINE.x + 2, world.SHRINE.y + 3, world.SHRINE.z + 30); P.vel.set(0, 0, 0); P.grounded = false; }
   if (t === 'shrinein') { P.pos.set(world.SHRINE.x, world.SHRINE.y + 2.2, world.SHRINE.z + 12); P.vel.set(0, 0, 0); P.grounded = true; }
   if (t === 'island2') { P.pos.set(76, 20, -44); P.grounded = false; }
+  if (t === 'beacon') { const b = world.beacons[0]; if (b) { P.pos.set(b.pos.x, b.pos.y + 1.2, b.pos.z + 6); P.grounded = true; P.vel.set(0,0,0); cam.yaw = 0; cam.target.copy(P.pos); } }
   cam.target.copy(P.pos);
 }
 if (q.has('autostart')) {

@@ -416,6 +416,42 @@ function fbm2(x, z, seed) {
     + vnoise2(x * 0.115, z * 0.115, seed + 3.1) * 0.28
     + vnoise2(x * 0.26, z * 0.26, seed + 7.7) * 0.14;
 }
+
+// ---------- continuous mainland: one landscape of plains, hills and mountains ----------
+const LAND = { R: 330, out: 372 };
+function smoothstep(a, b, x) {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+function ridge2(x, z, seed) {
+  return 1 - Math.abs(fbm2(x, z, seed) * 2 - 1);
+}
+function mainlandHeight(x, z) {
+  const r = Math.hypot(x, z);
+  if (r > LAND.out) return -9999;
+  // gentle undulation everywhere
+  let h = (fbm2(x * 0.6, z * 0.6, 31) - 0.5) * 2 * 3.0;
+  // rolling hills that grow as you leave the spawn valley
+  const hillAmp = 3 + 24 * smoothstep(45, 215, r);
+  h += (fbm2(x * 0.21, z * 0.21, 47) - 0.5) * 2 * hillAmp;
+  // mountains toward the rim
+  const mAmp = 108 * smoothstep(140, 318, r);
+  h += Math.pow(ridge2(x * 0.072, z * 0.072, 71), 1.65) * mAmp;
+  h += Math.pow(ridge2(x * 0.16, z * 0.16, 133), 2.2) * 30 * smoothstep(120, 300, r);
+  // flatten the spawn meadow so there is real flat ground to run on
+  const flat = 1 - smoothstep(0, 110, r);
+  h = h * (1 - 0.78 * flat) - 0.5 * flat;
+  // the rim falls away into the cloud sea
+  const fall = smoothstep(LAND.R - 60, LAND.out, r);
+  h -= fall * fall * 105;
+  return h;
+}
+function landSlope(x, z) {
+  const e = 2.5;
+  const hx = mainlandHeight(x + e, z) - mainlandHeight(x - e, z);
+  const hz = mainlandHeight(x, z + e) - mainlandHeight(x, z - e);
+  return Math.hypot(hx, hz) / (2 * e);
+}
 function createWorld(scene, opts = {}) {
   const lowQuality = !!opts.lowQuality;
   const group = new THREE.Group();
@@ -505,14 +541,14 @@ function createWorld(scene, opts = {}) {
   fill.position.set(60, 40, 90);
   scene.add(fill);
 
-  scene.fog = new THREE.FogExp2(0xc4dcf0, 0.0013);
+  scene.fog = new THREE.FogExp2(0xc4dcf0, 0.00098);
 
   // ---------- materials ----------
-  const matRock = new THREE.MeshStandardMaterial({ color: 0x9d9a8e, roughness: 0.95, metalness: 0.0 });
+  const matRock = new THREE.MeshStandardMaterial({ color: 0x7b7365, roughness: 0.95, metalness: 0.0 });
   const matRockDark = new THREE.MeshStandardMaterial({ color: 0x8b8778, roughness: 1.0 });
   const matGrass = new THREE.MeshStandardMaterial({ color: 0x8ecb6e, roughness: 0.92, emissive: 0x12331a, emissiveIntensity: 0.18 });
   const matGrassCap = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, emissive: 0x0d2612, emissiveIntensity: 0.1 });
-  const matGrassDeep = new THREE.MeshStandardMaterial({ color: 0x5fa864, roughness: 0.95 });
+  const matGrassDeep = new THREE.MeshStandardMaterial({ color: 0x3f7d4c, roughness: 0.95 });
   const matTrunk = new THREE.MeshStandardMaterial({ color: 0x6f4d38, roughness: 1.0 });
   const leafTexture = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -552,7 +588,7 @@ function createWorld(scene, opts = {}) {
     const rnd = mulberry32(seed);
     const pts = [];
     const steps = 9;
-    const depth = r * (0.9 + rnd() * 0.5);
+    const depth = r * (0.52 + rnd() * 0.32);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       let rad;
@@ -564,7 +600,12 @@ function createWorld(scene, opts = {}) {
     return { pts, depth };
   }
 
-  for (const data of ISLANDS) {
+  for (let di = 0; di < ISLANDS.length; di++) {
+    const data = { ...ISLANDS[di] };
+    if (di > 0 && data.name !== 'المزار') {
+      const mh = mainlandHeight(data.x, data.z);
+      if (mh > -9000 && data.y < mh + 74) data.y = mh + 74;
+    }
     const { pts, depth } = islandProfile(data.r, data.seed);
     const geo = new THREE.LatheGeometry(pts, 18);
     const mesh = new THREE.Mesh(geo, matRock);
@@ -625,6 +666,146 @@ function createWorld(scene, opts = {}) {
         pos: new THREE.Vector3(data.x + Math.cos(a) * rr, data.y - 6 - rnd() * 10, data.z + Math.sin(a) * rr),
         scale: 0.5 + rnd() * 1.4, rot: rnd() * TAU, floating: true
       });
+    }
+  }
+
+  // ---------- mainland: long dirt paths, one continuous mesh ----------
+  const LAND_PATHS = (() => {
+    const out = [];
+    const mk = (seed, a0, len, wig, turn) => {
+      const pts = [];
+      const n = 30;
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1);
+        const ang = a0 + Math.sin(t * 3.1 + seed) * wig + t * turn;
+        const rad = 6 + len * t;
+        pts.push(new THREE.Vector2(Math.cos(ang) * rad, Math.sin(ang) * rad));
+      }
+      return pts;
+    };
+    out.push(mk(5, 0.35, 305, 0.42, 0.55));
+    out.push(mk(9, 2.35, 268, 0.55, -0.75));
+    out.push(mk(13, 4.15, 240, 0.38, 0.9));
+    return out;
+  })();
+  function landPathDist(x, z) {
+    let best = 1e9;
+    for (let p = 0; p < LAND_PATHS.length; p++) {
+      const pts = LAND_PATHS[p];
+      for (let i = 0; i < pts.length; i++) {
+        const dx = x - pts[i].x, dz = z - pts[i].y;
+        const d = dx * dx + dz * dz;
+        if (d < best) best = d;
+      }
+    }
+    return Math.sqrt(best);
+  }
+
+  function buildMainland() {
+    const rings = lowQuality ? 92 : 132;
+    const sectors = lowQuality ? 120 : 168;
+    const pos = [], col = [], uv = [], idx = [];
+    const cA = new THREE.Color(0x63b04e), cB = new THREE.Color(0x418c44);
+    const cHi = new THREE.Color(0x93d070);
+    const cRockA = new THREE.Color(0x9a968a), cRockB = new THREE.Color(0x726e63);
+    const cDirt = new THREE.Color(0xab8b5e);
+    const tmp = new THREE.Color(), rock = new THREE.Color();
+
+    const pushVert = (x, z) => {
+      const y = mainlandHeight(x, z);
+      pos.push(x, y, z);
+      uv.push(x / 9, z / 9);
+      const n = fbm2(x * 0.34, z * 0.34, 91);
+      const n2 = fbm2(x * 1.5, z * 1.5, 17);
+      tmp.copy(cA).lerp(cB, Math.min(1, Math.max(0, n * 1.35)));
+      tmp.lerp(cHi, Math.min(1, Math.max(0, (n2 - 0.45) * 1.7)) * 0.7);
+      const slope = landSlope(x, z);
+      rock.copy(cRockA).lerp(cRockB, Math.min(1, Math.max(0, n2 * 1.4)));
+      const rocky = Math.min(1, Math.max(0, (slope - 0.46) * 1.9) + Math.max(0, (y - 24) / 22) * 1.05);
+      tmp.lerp(rock, Math.min(1, rocky));
+      const pd = landPathDist(x, z);
+      if (pd < 7) tmp.lerp(cDirt, (1 - pd / 7) * 0.85);
+      col.push(tmp.r, tmp.g, tmp.b);
+    };
+
+    pushVert(0, 0);
+    for (let ri = 1; ri <= rings; ri++) {
+      const rr = Math.pow(ri / rings, 1.3) * LAND.out;
+      for (let si = 0; si < sectors; si++) {
+        const a = (si / sectors) * TAU;
+        pushVert(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+    }
+    const vAt = (ri, si) => 1 + (ri - 1) * sectors + (si % sectors);
+    for (let si = 0; si < sectors; si++) idx.push(0, vAt(1, si + 1), vAt(1, si));
+    for (let ri = 1; ri < rings; ri++) {
+      for (let si = 0; si < sectors; si++) {
+        const a = vAt(ri, si), b = vAt(ri, si + 1), c = vAt(ri + 1, si), d = vAt(ri + 1, si + 1);
+        idx.push(a, b, c, b, d, c);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    if (!matGrassCap.map) { matGrassCap.map = groundTexture(); matGrassCap.needsUpdate = true; }
+    const m = new THREE.Mesh(geo, matGrassCap);
+    m.castShadow = true;
+    m.receiveShadow = true;
+
+    // rocky cliff skirt so the land has an underside instead of a paper edge
+    const skirtH = 150;
+    const skirt = new THREE.Mesh(
+      new THREE.CylinderGeometry(LAND.out * 0.995, LAND.out * 0.86, skirtH, 64, 1, true),
+      matRock);
+    skirt.position.set(0, -95 - skirtH * 0.5 + 6, 0);
+    skirt.castShadow = false;
+    skirt.receiveShadow = false;
+
+    const holder = new THREE.Group();
+    holder.add(m);
+    holder.add(skirt);
+    return holder;
+  }
+
+  group.add(buildMainland());
+
+  // mainland props: trees, rocks, flowers across the whole landscape
+  {
+    const rnd = mulberry32(2024);
+    const nTrees = lowQuality ? 160 : 330;
+    for (let i = 0; i < nTrees; i++) {
+      const a = rnd() * TAU;
+      const rad = 26 + Math.pow(rnd(), 0.72) * (LAND.R - 40);
+      const px = Math.cos(a) * rad, pz = Math.sin(a) * rad;
+      const py = mainlandHeight(px, pz);
+      if (py < -9000 || py > 34) continue;
+      if (landSlope(px, pz) > 0.55) continue;
+      const sc = 0.8 + rnd() * 0.8;
+      const type = rnd() < 0.18 ? 2 : (rnd() < 0.5 ? 1 : 0);
+      treeMats.push({ pos: new THREE.Vector3(px, py - 0.2, pz), scale: sc, rot: rnd() * TAU, variant: i, type });
+      if (rnd() < 0.45) {
+        rockMats.push({ pos: new THREE.Vector3(px + (rnd() - 0.5) * 4, py - 0.1, pz + (rnd() - 0.5) * 4), scale: 0.35 + rnd() * 0.9, rot: rnd() * TAU });
+      }
+    }
+    const nFlowers = lowQuality ? 320 : 760;
+    for (let i = 0; i < nFlowers; i++) {
+      const a = rnd() * TAU;
+      const rad = 10 + Math.pow(rnd(), 0.6) * 175;
+      const px = Math.cos(a) * rad, pz = Math.sin(a) * rad;
+      const py = mainlandHeight(px, pz);
+      if (py < -9000) continue;
+      flowerMats.push({ pos: new THREE.Vector3(px, py + 0.12, pz), scale: 0.6 + rnd() * 0.7, rot: rnd() * TAU, gold: rnd() < 0.35 });
+    }
+    for (let i = 0; i < 90; i++) {
+      const a = rnd() * TAU;
+      const rad = 40 + Math.pow(rnd(), 0.7) * (LAND.R - 30);
+      const px = Math.cos(a) * rad, pz = Math.sin(a) * rad;
+      const py = mainlandHeight(px, pz);
+      if (py < -9000) continue;
+      rockMats.push({ pos: new THREE.Vector3(px, py - 0.15, pz), scale: 0.6 + rnd() * 1.8, rot: rnd() * TAU });
     }
   }
 
@@ -911,8 +1092,8 @@ function createWorld(scene, opts = {}) {
     r.pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(r.rot, r.rot * 1.7, r.rot * 0.6)),
     new THREE.Vector3(r.scale, r.scale * 0.8, r.scale))));
   // ---------- grass field: dense turf that follows the player, fades at its edge ----------
-  const GRASS_N = lowQuality ? 3600 : 9000;
-  const GRASS_R = 30;
+  const GRASS_N = lowQuality ? 4200 : 10500;
+  const GRASS_R = 34;
   const grassField = new THREE.InstancedMesh(grassTuftGeo, matGrassTuft, GRASS_N);
   grassField.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   grassField.frustumCulled = false;
@@ -1049,6 +1230,18 @@ function createWorld(scene, opts = {}) {
       const a = mrnd() * TAU, rr = Math.sqrt(mrnd()) * island.r * 0.7;
       const px = island.x + Math.cos(a) * rr, pz = island.z + Math.sin(a) * rr;
       addMote(px, domeHeight(island, px, pz) + 1.7 + mrnd() * 1.4, pz);
+    }
+  }
+  // light motes spread across the mainland, so running the ground is worth it
+  {
+    const lr = mulberry32(90210);
+    for (let i = 0; i < 16; i++) {
+      const a = lr() * TAU;
+      const rad = 16 + Math.pow(lr(), 0.62) * 235;
+      const px = Math.cos(a) * rad, pz = Math.sin(a) * rad;
+      const h = mainlandHeight(px, pz);
+      if (h < -9000) continue;
+      addMote(px, h + 1.7 + lr() * 1.3, pz);
     }
   }
   // higher aerial motes over the far islands — the reason to fly out
@@ -1439,7 +1632,7 @@ function createWorld(scene, opts = {}) {
   const tmpW = new THREE.Vector3();
 
   function groundHeightAt(x, z) {
-    let best = -Infinity;
+    let best = mainlandHeight(x, z);
     for (const isl of islands) {
       const h = domeHeight(isl, x, z);
       if (h > best) best = h;

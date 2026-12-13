@@ -1175,6 +1175,7 @@ function createWorld(scene, opts = {}) {
   // ---------- API ----------
   let progress = 0;
   const tmpV = new THREE.Vector3();
+  const tmpW = new THREE.Vector3();
 
   function groundHeightAt(x, z) {
     let best = -Infinity;
@@ -1276,7 +1277,7 @@ function createWorld(scene, opts = {}) {
       if (c.position.x > 700) c.position.x = -700;
     }
     // wisp follows the player, drifting toward the nearest mote
-    const target = tmpV.copy(playerPos).add(new THREE.Vector3(Math.sin(t * 0.9) * 1.5, 1.5 + Math.sin(t * 1.7) * 0.2, Math.cos(t * 0.7) * 1.5));
+    const target = tmpV.copy(playerPos).add(tmpW.set(Math.sin(t * 0.9) * 1.5, 1.5 + Math.sin(t * 1.7) * 0.2, Math.cos(t * 0.7) * 1.5));
     const near = nearestMote(playerPos, 30);
     if (near) {
       target.lerp(near.group.position, 0.25);
@@ -2182,7 +2183,8 @@ $('btnResume').addEventListener('click', () => togglePause(false));
 let qualityHigh = !lowQuality;
 $('btnQuality').addEventListener('click', () => {
   qualityHigh = !qualityHigh;
-  renderer.setPixelRatio(qualityHigh ? Math.min(window.devicePixelRatio || 1, 2) : 1);
+  prCurrent = qualityHigh ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+  renderer.setPixelRatio(prCurrent);
   renderer.shadowMap.enabled = qualityHigh;
   $('btnQuality').textContent = 'الجرافيك: ' + (qualityHigh ? 'عالي' : 'خفيف');
 });
@@ -2581,10 +2583,36 @@ function step(dt) {
 // ---------------- loop ----------------
 const clock = new THREE.Clock();
 let hudTick = 0;
+const FIXED = 1 / 60;
+let prCurrent = Math.min(window.devicePixelRatio || 1, lowQuality ? 1.5 : 2);
+let perfAcc = 0, perfFrames = 0, perfAvg = 0;
+function perfSample(raw) {
+  if (!state.started || state.paused) return;
+  perfAcc += raw; perfFrames++;
+  if (perfFrames < 90) return;
+  perfAvg = (perfAcc / perfFrames) * 1000;
+  perfAcc = 0; perfFrames = 0;
+  const cap = Math.min(window.devicePixelRatio || 1, qualityHigh ? 2 : 1);
+  if (perfAvg > 26 && prCurrent > 1.01) {
+    prCurrent = Math.max(1, prCurrent - 0.25);
+    renderer.setPixelRatio(prCurrent);
+  } else if (perfAvg < 14 && prCurrent < cap - 0.01) {
+    prCurrent = Math.min(cap, prCurrent + 0.25);
+    renderer.setPixelRatio(prCurrent);
+  }
+}
+
 function tick() {
   requestAnimationFrame(tick);
-  const dt = Math.min(0.05, clock.getDelta());
-  if (state.started && !state.paused) step(dt);
+  const raw = clock.getDelta();
+  const dt = Math.min(0.1, raw);
+  perfSample(raw);
+  if (q.has('fps')) document.title = 'fps ' + (perfAvg ? (1000 / perfAvg).toFixed(0) : '?') + ' ms ' + perfAvg.toFixed(1) + ' pr ' + prCurrent.toFixed(2);
+  if (state.started && !state.paused) {
+    const steps = Math.min(3, Math.max(1, Math.round(dt / FIXED)));
+    const sub = dt / steps;
+    for (let i = 0; i < steps; i++) step(sub);
+  }
   else {
     // gentle idle camera on the intro screen
     state.time += dt * 0.3;
@@ -2603,7 +2631,8 @@ function tick() {
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qualityHigh ? 2 : 1));
+  prCurrent = Math.min(window.devicePixelRatio || 1, qualityHigh ? 2 : 1);
+  renderer.setPixelRatio(prCurrent);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.fov = w / h < 0.8 ? 68 : 58;

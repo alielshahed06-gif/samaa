@@ -350,14 +350,14 @@ function cloudTexture(seed) {
   const c = document.createElement('canvas');
   c.width = c.height = s;
   const ctx = c.getContext('2d');
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 26; i++) {
     const ang = rnd() * TAU, dist = rnd() * s * 0.26;
     const x = s / 2 + Math.cos(ang) * dist;
     const y = s / 2 + Math.sin(ang) * dist * 0.55;
-    const r = s * (0.10 + rnd() * 0.15);
+    const r = s * (0.13 + rnd() * 0.22);
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, 'rgba(255,255,255,.42)');
-    g.addColorStop(0.55, 'rgba(255,255,255,.18)');
+    g.addColorStop(0, 'rgba(255,255,255,.30)');
+    g.addColorStop(0.45, 'rgba(255,255,255,.14)');
     g.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
@@ -991,13 +991,13 @@ function createWorld(scene, opts = {}) {
   for (let i = 0; i < cloudCount; i++) {
     const mat = new THREE.SpriteMaterial({
       map: cloudTexes[i % cloudTexes.length], color: 0xffffff, transparent: true,
-      opacity: 0.20 + crnd() * 0.28, depthWrite: false, fog: false
+      opacity: 0.17 + crnd() * 0.22, depthWrite: false, fog: false
     });
     const s = new THREE.Sprite(mat);
     const ang = crnd() * TAU;
     const dist = 80 + crnd() * 520;
     s.position.set(Math.cos(ang) * dist, -40 + crnd() * 220, Math.sin(ang) * dist - 120);
-    const size = 90 + crnd() * 190;
+    const size = 120 + crnd() * 250;
     s.scale.set(size, size * (0.42 + crnd() * 0.25), 1);
     s.userData.speed = 0.4 + crnd() * 1.2;
     group.add(s);
@@ -1032,8 +1032,13 @@ function createWorld(scene, opts = {}) {
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTex, color: 0xffdc9a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.95
     }));
-    halo.scale.setScalar(1.9);
+    halo.scale.setScalar(2.5);
     g.add(halo);
+    const bloom = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: 0xffe0a8, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.38
+    }));
+    bloom.scale.setScalar(5.2);
+    g.add(bloom);
     group.add(g);
     motes.push({ id: 'm' + (moteId++), group: g, base: new THREE.Vector3(x, y, z), phase: mrnd() * TAU, collected: false, halo });
   }
@@ -1056,7 +1061,7 @@ function createWorld(scene, opts = {}) {
     }
   }
   // aerial trail toward the shrine
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 26; i++) {
     const t = i / 15;
     const ang = t * 3.4;
     const rad = 16 - t * 10;

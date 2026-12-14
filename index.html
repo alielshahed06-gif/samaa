@@ -1315,63 +1315,196 @@ function createWorld(scene, opts = {}) {
 
   // ---------- clouds ----------
   const cloudTexes = [cloudTexture(3), cloudTexture(8), cloudTexture(21)];
-  const clouds = [];
+  const clouds = [];      // plain records; drawn from 3 batched billboard meshes
   const crnd = mulberry32(4242);
   const cloudCount = lowQuality ? 26 : 48;
   for (let i = 0; i < cloudCount; i++) {
-    const mat = new THREE.SpriteMaterial({
-      map: cloudTexes[i % cloudTexes.length], color: 0xffffff, transparent: true,
-      opacity: 0.17 + crnd() * 0.22, depthWrite: false, fog: false
-    });
-    const s = new THREE.Sprite(mat);
     const ang = crnd() * TAU;
     const dist = 80 + crnd() * 520;
-    s.position.set(Math.cos(ang) * dist, -40 + crnd() * 220, Math.sin(ang) * dist - 120);
+    const y = -40 + crnd() * 220;
     const size = 120 + crnd() * 250;
-    s.scale.set(size, size * (0.42 + crnd() * 0.25), 1);
-    s.userData.speed = 0.4 + crnd() * 1.2;
-    group.add(s);
-    clouds.push(s);
+    const aspect = 0.42 + crnd() * 0.25;
+    const alpha = 0.17 + crnd() * 0.22;
+    const speed = 0.4 + crnd() * 1.2;
+    clouds.push({
+      x: Math.cos(ang) * dist, y, z: Math.sin(ang) * dist - 120,
+      w: size, h: size * aspect, a: alpha, tex: i % 3, speed, tint: 1
+    });
   }
   // cloud sea
   const seaCount = lowQuality ? 24 : 44;
   for (let i = 0; i < seaCount; i++) {
-    const mat = new THREE.SpriteMaterial({ map: cloudTexes[i % 3], color: 0xf6fbff, transparent: true, opacity: 0.4, depthWrite: false, fog: false });
-    const s = new THREE.Sprite(mat);
     const ang = crnd() * TAU;
     const dist = 30 + crnd() * 700;
-    s.position.set(Math.cos(ang) * dist, -95 + crnd() * 30, Math.sin(ang) * dist - 150);
     const size = 200 + crnd() * 320;
-    s.scale.set(size, size * 0.34, 1);
-    group.add(s);
-    clouds.push(s);
+    clouds.push({
+      x: Math.cos(ang) * dist, y: -95 + crnd() * 30, z: Math.sin(ang) * dist - 150,
+      w: size, h: size * 0.34, a: 0.4, tex: i % 3, speed: 0, tint: 0.965
+    });
+  }
+  // 3 batched billboard meshes (one per cloud texture) instead of ~50 separate sprites
+  const cloudBatches = [];
+  {
+    const VERT = `
+      attribute vec2 aCorner;
+      attribute vec2 aSize;
+      attribute float aAlpha;
+      attribute float aTint;
+      varying vec2 vUv;
+      varying float vA;
+      varying float vT;
+      void main() {
+        vUv = aCorner + 0.5;
+        vA = aAlpha;
+        vT = aTint;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        mv.xy += aCorner * aSize;
+        gl_Position = projectionMatrix * mv;
+      }`;
+    const FRAG = `
+      uniform sampler2D uMap;
+      varying vec2 vUv;
+      varying float vA;
+      varying float vT;
+      void main() {
+        vec4 t = texture2D(uMap, vUv);
+        float a = t.a * vA;
+        if (a <= 0.002) discard;
+        gl_FragColor = vec4(t.rgb * vT, a);
+      }`;
+    const CORN = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+    for (let ti = 0; ti < 3; ti++) {
+      const list = clouds.filter(c => c.tex === ti);
+      if (!list.length) continue;
+      const n = list.length;
+      const pos = new Float32Array(n * 4 * 3);
+      const corner = new Float32Array(n * 4 * 2);
+      const size = new Float32Array(n * 4 * 2);
+      const alpha = new Float32Array(n * 4);
+      const tint = new Float32Array(n * 4);
+      const idx = [];
+      list.forEach((c, k) => {
+        c.vi = k * 4;
+        for (let v = 0; v < 4; v++) {
+          const o = k * 4 + v;
+          pos[o * 3] = c.x; pos[o * 3 + 1] = c.y; pos[o * 3 + 2] = c.z;
+          corner[o * 2] = CORN[v][0]; corner[o * 2 + 1] = CORN[v][1];
+          size[o * 2] = c.w; size[o * 2 + 1] = c.h;
+          alpha[o] = c.a; tint[o] = c.tint;
+        }
+        const b = k * 4;
+        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('aCorner', new THREE.BufferAttribute(corner, 2));
+      geo.setAttribute('aSize', new THREE.BufferAttribute(size, 2));
+      geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
+      geo.setAttribute('aTint', new THREE.BufferAttribute(tint, 1));
+      geo.setIndex(idx);
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 4000);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uMap: { value: cloudTexes[ti] } },
+        vertexShader: VERT, fragmentShader: FRAG,
+        transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 2;
+      group.add(mesh);
+      cloudBatches.push({ mesh, list });
+    }
+  }
+  function syncClouds() {
+    for (const batch of cloudBatches) {
+      const arr = batch.mesh.geometry.attributes.position.array;
+      for (const c of batch.list) {
+        for (let v = 0; v < 4; v++) {
+          const o = (c.vi + v) * 3;
+          arr[o] = c.x;
+        }
+      }
+      batch.mesh.geometry.attributes.position.needsUpdate = true;
+    }
   }
 
-  // ---------- light motes ----------
-  const moteGeo = new THREE.SphereGeometry(0.26, 10, 8);
-  const moteMat = new THREE.MeshBasicMaterial({ color: 0xfff4d2 });
+  // ---------- light motes: one Points cloud for every mote (1 draw call total) ----------
   const motes = [];
   const mrnd = mulberry32(777);
   let moteId = 0;
+  const moteX = [], moteY = [], moteZ = [];
 
   function addMote(x, y, z) {
-    const g = new THREE.Group();
-    g.position.set(x, y, z);
-    const core = new THREE.Mesh(moteGeo, moteMat);
-    g.add(core);
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: glowTex, color: 0xffdc9a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.95
-    }));
-    halo.scale.setScalar(2.5);
-    g.add(halo);
-    const bloom = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: glowTex, color: 0xffe0a8, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.38
-    }));
-    bloom.scale.setScalar(5.2);
-    g.add(bloom);
-    group.add(g);
-    motes.push({ id: 'm' + (moteId++), group: g, base: new THREE.Vector3(x, y, z), phase: mrnd() * TAU, collected: false, halo });
+    moteX.push(x); moteY.push(y); moteZ.push(z);
+    const phase = mrnd() * TAU;
+    motes.push({
+      id: 'm' + (moteId++),
+      base: new THREE.Vector3(x, y, z),
+      phase, collected: false, hidden: false,
+      // lightweight stand-in so saved-state code that pokes group.visible keeps working
+      group: { position: new THREE.Vector3(x, y, z), visible: true, children: [] }
+    });
   }
+
+  const moteTex = radialTexture(128, [
+    [0, 'rgba(255,255,248,1)'],
+    [0.10, 'rgba(255,244,208,1)'],
+    [0.26, 'rgba(255,210,140,.62)'],
+    [0.52, 'rgba(255,180,100,.22)'],
+    [1, 'rgba(255,150,60,0)']
+  ]);
+  let moteCloud = null;
+  const MOTE_SIZE = 5.4;
+  function ensureMoteCloud() {
+    if (moteCloud) return;
+    const n = motes.length;
+    const pos = new Float32Array(n * 3);
+    const size = new Float32Array(n);
+    const alpha = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      pos[i * 3] = moteX[i]; pos[i * 3 + 1] = moteY[i]; pos[i * 3 + 2] = moteZ[i];
+      size[i] = MOTE_SIZE; alpha[i] = 1;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+    geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 4000);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: moteTex },
+        uScale: { value: 500 },
+        uColor: { value: new THREE.Color(0xffe8c2) }
+      },
+      vertexShader: `
+        attribute float aSize;
+        attribute float aAlpha;
+        uniform float uScale;
+        varying float vA;
+        void main() {
+          vA = aAlpha;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * uScale / max(0.05, -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform vec3 uColor;
+        varying float vA;
+        void main() {
+          vec4 t = texture2D(uMap, gl_PointCoord);
+          gl_FragColor = vec4(uColor * t.rgb, 1.0) * t.a * vA;
+          if (gl_FragColor.a <= 0.001) discard;
+        }`,
+      transparent: true, blending: THREE.AdditiveBlending,
+      depthWrite: false, depthTest: true
+    });
+    moteCloud = new THREE.Points(geo, mat);
+    moteCloud.frustumCulled = false;
+    moteCloud.renderOrder = 4;
+    group.add(moteCloud);
+  }
+  function setPointScale(v) { if (moteCloud) moteCloud.material.uniforms.uScale.value = v; }
 
   for (const island of islands) {
     const n = island.r < 8 ? 1 : (island.r < 18 ? 2 : 3);
@@ -1780,11 +1913,15 @@ function createWorld(scene, opts = {}) {
   const tmpV = new THREE.Vector3();
   const tmpW = new THREE.Vector3();
 
-  function groundHeightAt(x, z) {
+  // fromY (optional) = the height the caller is coming from. A floating island only
+  // counts as ground if its surface is not above that point, so walking or flying
+  // underneath an island never snaps you up onto its top.
+  function groundHeightAt(x, z, fromY) {
     let best = mainlandHeight(x, z);
+    const limit = (fromY === undefined) ? Infinity : fromY + 0.6;
     for (const isl of islands) {
       const h = domeHeight(isl, x, z);
-      if (h > best) best = h;
+      if (h > best && h <= limit) best = h;
     }
     return best;
   }
@@ -1800,14 +1937,23 @@ function createWorld(scene, opts = {}) {
   }
 
   function update(dt, t, playerPos, camPos) {
-    // motes
-    for (const m of motes) {
-      if (m.collected) continue;
-      m.group.position.y = m.base.y + Math.sin(t * 1.5 + m.phase) * 0.35;
-      m.group.rotation.y += dt * 1.2;
-      const pulse = 0.9 + Math.sin(t * 3 + m.phase) * 0.12;
-      m.halo.scale.setScalar(1.9 * pulse);
-      m.halo.material.opacity = 0.75 + Math.sin(t * 2.4 + m.phase) * 0.2;
+    // motes (one instanced point cloud)
+    ensureMoteCloud();
+    {
+      const g = moteCloud.geometry;
+      const pa = g.attributes.position.array;
+      const sa = g.attributes.aSize.array;
+      const aa = g.attributes.aAlpha.array;
+      for (let i = 0; i < motes.length; i++) {
+        const m = motes[i];
+        if (m.collected || m.hidden) { aa[i] = 0; continue; }
+        pa[i * 3 + 1] = m.base.y + Math.sin(t * 1.5 + m.phase) * 0.35;
+        sa[i] = MOTE_SIZE * (0.9 + Math.sin(t * 3 + m.phase) * 0.12);
+        aa[i] = 0.78 + Math.sin(t * 2.4 + m.phase) * 0.2;
+      }
+      g.attributes.position.needsUpdate = true;
+      g.attributes.aSize.needsUpdate = true;
+      g.attributes.aAlpha.needsUpdate = true;
     }
     // spirits
     for (const s of spirits) {
@@ -1875,10 +2021,14 @@ function createWorld(scene, opts = {}) {
       l.group.rotation.y += dt * 0.4;
     });
     // clouds drift
+    let cloudMoved = false;
     for (const c of clouds) {
-      c.position.x += dt * c.userData.speed;
-      if (c.position.x > 700) c.position.x = -700;
+      if (!c.speed) continue;
+      c.x += dt * c.speed;
+      if (c.x > 700) c.x = -700;
+      cloudMoved = true;
     }
+    if (cloudMoved) syncClouds();
     // wisp follows the player, drifting toward the nearest mote
     const target = tmpV.copy(playerPos).add(tmpW.set(Math.sin(t * 0.9) * 1.5, 1.5 + Math.sin(t * 1.7) * 0.2, Math.cos(t * 0.7) * 1.5));
     const near = nearestMote(playerPos, 30);
@@ -1926,7 +2076,8 @@ function createWorld(scene, opts = {}) {
   return {
     get grassCount() { return grassCount; },
     group, islands, motes, spirits, shrine, sky, stars, sun, wisp,
-    groundHeightAt, nearestMote, update, setProgress, reset, glowTex, playEnding, beacons, bells, openBellReward,
+    get clouds() { return clouds; },
+    groundHeightAt, nearestMote, update, setPointScale, setProgress, reset, glowTex, playEnding, beacons, bells, openBellReward,
     get endingTime() { return endT; },
     get progress() { return progress; },
     SHRINE
@@ -3123,7 +3274,7 @@ function step(dt) {
   const hasInput = tmpF.lengthSq() > 0.0004;
   if (hasInput) tmpF.normalize();
 
-  const gh = world.groundHeightAt(P.pos.x, P.pos.z);
+  const gh = world.groundHeightAt(P.pos.x, P.pos.z, P.pos.y);
 
   P.flapCd = Math.max(0, P.flapCd - dt);
   P.timeSinceJump += dt;
@@ -3193,10 +3344,11 @@ function step(dt) {
   }
 
   // integrate
+  const yBefore = P.pos.y;
   P.pos.addScaledVector(P.vel, dt);
 
-  // ground
-  const gh2 = world.groundHeightAt(P.pos.x, P.pos.z);
+  // ground (island tops only count when we are not underneath them)
+  const gh2 = world.groundHeightAt(P.pos.x, P.pos.z, yBefore);
   let justLanded = false;
   if (gh2 > -900) {
     if (P.pos.y <= gh2 + 0.08 && P.vel.y <= 0.001) {
@@ -3301,6 +3453,7 @@ function step(dt) {
 }
 
 // ---------------- loop ----------------
+const _pointSize = new THREE.Vector2();
 const clock = new THREE.Clock();
 let hudTick = 0;
 const FIXED = 1 / 60;
@@ -3351,6 +3504,12 @@ function tick() {
       world.update(dt, state.time, cam.target, camera.position);
     }
   }
+  if (CLOUD_CAM) {
+    const c = CLOUD_CAM;
+    camera.position.set(c.x + c.w * 0.8, c.y + c.h * 0.1, c.z + c.w * 0.8);
+    camera.lookAt(c.x, c.y, c.z);
+  }
+  world.setPointScale?.(renderer.getDrawingBufferSize(_pointSize).y * 0.5 * camera.projectionMatrix.elements[5]);
   renderer.render(scene, camera);
   if (perfN && !perfDone && state.started) {
     perfSamples.push(performance.now() - frameT0);
@@ -3411,6 +3570,7 @@ if (loaded && (P.delivered > 0 || P.carried > 0)) {
 
 // debug / preview hooks (harmless in normal play)
 const q = new URLSearchParams(location.search);
+const CLOUD_CAM = q.has('cloudcam') ? (world.clouds[6] || world.clouds[0]) : null;
 if (q.has('dist')) cam.dist = clamp(parseFloat(q.get('dist')) || 8, 3, 16);
 if (q.has('pitch')) cam.pitch = clamp(parseFloat(q.get('pitch')) || 0.26, 0.02, 1.2);
 if (q.has('yaw')) { const yv = parseFloat(q.get('yaw')); cam.yaw = isFinite(yv) ? yv : Math.PI; }
@@ -3517,6 +3677,34 @@ if (q.has('autostart')) {
   $('intro').classList.remove('show');
   $('hud').classList.remove('hidden');
   if (isTouch) $('touch').classList.remove('hidden');
+}
+if (q.has('gtest')) {
+  const isl = world.islands.filter(i => i.r > 12)[2] || world.islands[0];
+  const top = world.groundHeightAt(isl.x, isl.z, 9999);
+  const under = world.groundHeightAt(isl.x, isl.z, top - 60);
+  document.title = 'gtest isl=' + (isl.name || '?') + ' top=' + top.toFixed(2) +
+    ' under=' + under.toFixed(2) + ' ok=' + (under < top - 5 ? 1 : 0);
+}
+if (q.has('census')) {
+  const tally = {};
+  scene.traverse(o => {
+    if (o.isMesh || o.isSprite || o.isPoints || o.isLine) {
+      const k = (o.type || '?') + '/' + (o.geometry ? (o.geometry.type || '?') : 'sprite');
+      tally[k] = (tally[k] || 0) + 1;
+    }
+  });
+  const sp = {};
+  scene.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    const geo = o.geometry ? (o.geometry.type || '?').replace('Geometry', '') : '?';
+    const k = geo + '/' + (m && m.color ? m.color.getHexString() : 'x') + '/' + (m && m.type ? m.type.replace('Material', '') : 'x');
+    sp[k] = (sp[k] || 0) + 1;
+  });
+  const rows = Object.entries(sp).sort((a, b) => b[1] - a[1]).slice(0, 12)
+    .map(([k, v]) => k + '=' + v).join(' ');
+  const total = Object.values(tally).reduce((a, b) => a + b, 0);
+  document.title = 'census total=' + total + ' ' + rows;
 }
 if (q.has('bench')) {
   const n = parseInt(q.get('bench')) || 60;

@@ -455,6 +455,7 @@ function landSlope(x, z) {
 }
 function createWorld(scene, opts = {}) {
   const lowQuality = !!opts.lowQuality;
+  let grassCount = 0;
   const group = new THREE.Group();
   scene.add(group);
 
@@ -1239,8 +1240,9 @@ function createWorld(scene, opts = {}) {
     r.pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(r.rot, r.rot * 1.7, r.rot * 0.6)),
     new THREE.Vector3(r.scale, r.scale * 0.8, r.scale))));
   // ---------- grass field: dense turf that follows the player, fades at its edge ----------
-  const GRASS_N = lowQuality ? 12000 : 26000;
-  const GRASS_R = 64;
+  const GRASS_N = lowQuality ? 6500 : 26000;
+  const GRASS_R = lowQuality ? 46 : 64;
+  grassCount = GRASS_N;
   const grassField = new THREE.InstancedMesh(grassTuftGeo, matGrassTuft, GRASS_N);
   grassField.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   grassField.frustumCulled = false;
@@ -1304,7 +1306,7 @@ function createWorld(scene, opts = {}) {
 
   function stepGrassRebuild() {
     if (!grassPending) return;
-    const chunk = GRASS_N;
+    const chunk = lowQuality ? 2200 : GRASS_N;
     const to = Math.min(GRASS_N, grassCursor + chunk);
     placeGrassChunk(grassCursor, to, grassCenter.x, grassCenter.z);
     grassCursor = to;
@@ -1922,6 +1924,7 @@ function createWorld(scene, opts = {}) {
   }
 
   return {
+    get grassCount() { return grassCount; },
     group, islands, motes, spirits, shrine, sky, stars, sun, wisp,
     groundHeightAt, nearestMote, update, setProgress, reset, glowTex, playEnding, beacons, bells, openBellReward,
     get endingTime() { return endT; },
@@ -2221,9 +2224,9 @@ class SkyChild {
     if (s.flap) st.flap = 1;
     st.flap = Math.max(0, st.flap - dt * 3.0);
 
-    const run = clamp(st.speed / 10.0, 0, 1);
+    const run = clamp(st.speed / (s.sprint ? 22.0 : 14.0), 0, 1);
     const airborne = !st.grounded;
-    st.phase += dt * (4.6 + run * 7.2) * (airborne ? 0.3 : 1);
+    st.phase += dt * (4.6 + run * (s.sprint ? 10.5 : 8.0)) * (airborne ? 0.3 : 1);
 
     // ---- target pose ----
     let legSwing = Math.sin(st.phase) * (0.22 + run * 0.95);
@@ -3158,8 +3161,10 @@ function step(dt) {
   const wantGlide = !P.grounded && jumpHeld && (P.energy > 0.5 || P.freeFlight);
   P.gliding = wantGlide;
 
-  const targetSpeed = P.gliding ? 15.4 : (P.grounded ? 10.0 : 8.2);
-  const accel = P.grounded ? 19 : (P.gliding ? 6.5 : 5.0);
+  const sprinting = P.grounded && (keys['shift'] || keys['shiftleft'] || keys['shiftright']);
+  const targetSpeed = P.gliding ? 18.5 : (P.grounded ? (sprinting ? 22.0 : 14.0) : 11.0);
+  const accel = P.grounded ? 24 : (P.gliding ? 7.5 : 6.0);
+  P.sprinting = sprinting;
   let desiredX = hasInput ? tmpF.x * targetSpeed : 0;
   let desiredZ = hasInput ? tmpF.z * targetSpeed : 0;
   if (P.gliding && !hasInput) {
@@ -3223,6 +3228,7 @@ function step(dt) {
 
   hero.update(dt, {
     speed: hSpeed,
+    sprint: !!P.sprinting,
     grounded: P.grounded,
     gliding: P.gliding,
     vy: P.vel.y,
@@ -3302,6 +3308,7 @@ let prCurrent = Math.min(window.devicePixelRatio || 1, lowQuality ? 1.5 : 2);
 let perfAcc = 0, perfFrames = 0, perfAvg = 0;
 function perfSample(raw) {
   if (!state.started || state.paused) return;
+  if (perfN) return;
   perfAcc += raw; perfFrames++;
   if (perfFrames < 90) return;
   perfAvg = (perfAcc / perfFrames) * 1000;
@@ -3316,8 +3323,14 @@ function perfSample(raw) {
   }
 }
 
+// ---- perf harness: ?perf=N samples N frames then reports into the title ----
+const perfQ = new URLSearchParams(location.search);
+const perfN = perfQ.has('perf') ? (parseInt(perfQ.get('perf')) || 150) : 0;
+let perfSamples = [], perfDone = false, perfT0 = 0;
+
 function tick() {
   requestAnimationFrame(tick);
+  const frameT0 = performance.now();
   const raw = clock.getDelta();
   const dt = Math.min(0.1, raw);
   perfSample(raw);
@@ -3339,6 +3352,20 @@ function tick() {
     }
   }
   renderer.render(scene, camera);
+  if (perfN && !perfDone && state.started) {
+    perfSamples.push(performance.now() - frameT0);
+    if (perfSamples.length >= perfN) {
+      perfDone = true;
+      const arr = perfSamples.slice(12).sort((a, b) => a - b);
+      const avg = arr.reduce((a, b) => a + b, 0) / arr.length;
+      const p95 = arr[Math.floor(arr.length * 0.95)];
+      const info = renderer.info.render;
+      document.title = 'perf avg=' + avg.toFixed(1) + ' p95=' + p95.toFixed(1) +
+        ' calls=' + info.calls + ' tris=' + info.triangles +
+        ' pr=' + prCurrent.toFixed(2) + ' grass=' + (world.grassCount || 0) +
+        ' dpr=' + (window.devicePixelRatio || 1).toFixed(2);
+    }
+  }
   hudTick += dt;
   if (hudTick > 10) { hudTick = 0; if (state.started) save(); }
 }
@@ -3396,6 +3423,7 @@ if (q.has('y')) {
 }
 if (q.has('end')) { P.delivered = GOAL - 1; P.carried = 1; finish(); }
 if (q.has('hold')) { jumpHeld = true; jumpQueued = true; }
+if (q.has('paused')) setTimeout(() => togglePause(true), 600);
 if (q.has('sim')) {
   const n = Math.round((parseFloat(q.get('sim')) || 1) * 60);
   const relAt = q.has('rel') ? Math.round((parseFloat(q.get('rel')) || 3) * 60) : -1;
@@ -3489,6 +3517,25 @@ if (q.has('autostart')) {
   $('intro').classList.remove('show');
   $('hud').classList.remove('hidden');
   if (isTouch) $('touch').classList.remove('hidden');
+}
+if (q.has('bench')) {
+  const n = parseInt(q.get('bench')) || 60;
+  for (let i = 0; i < 10; i++) renderer.render(scene, camera);
+  const times = [];
+  for (let i = 0; i < n; i++) {
+    const t0 = performance.now();
+    renderer.render(scene, camera);
+    times.push(performance.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  const avg = times.reduce((a, b) => a + b, 0) / times.length;
+  const info = renderer.info.render;
+  document.title = 'bench avg=' + avg.toFixed(1) +
+    ' med=' + times[Math.floor(n / 2)].toFixed(1) +
+    ' p95=' + times[Math.floor(n * 0.95)].toFixed(1) +
+    ' calls=' + info.calls + ' tris=' + info.triangles +
+    ' pr=' + prCurrent.toFixed(2) + ' grass=' + (world.grassCount || 0) +
+    ' dpr=' + (window.devicePixelRatio || 1).toFixed(2);
 }
 tick();
 

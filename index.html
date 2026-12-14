@@ -531,7 +531,7 @@ function createWorld(scene, opts = {}) {
   sun.position.copy(sunDir).multiplyScalar(120);
   sun.castShadow = !lowQuality;
   if (sun.castShadow) {
-    sun.shadow.mapSize.set(lowQuality ? 1024 : 2048, lowQuality ? 1024 : 2048);
+    sun.shadow.mapSize.set(1024, 1024);
     const sc = sun.shadow.camera;
     sc.left = -70; sc.right = 70; sc.top = 70; sc.bottom = -70; sc.near = 1; sc.far = 320;
     sun.shadow.bias = -0.0012;
@@ -1294,21 +1294,32 @@ function createWorld(scene, opts = {}) {
       gM4.compose(gV, gQ, gS);
       grassField.setMatrixAt(i, gM4);
     }
-    grassField.instanceMatrix.needsUpdate = true;
+    const im = grassField.instanceMatrix;
+    if (typeof im.addUpdateRange === 'function') {
+      if (typeof im.clearUpdateRanges === 'function') im.clearUpdateRanges();
+      im.addUpdateRange(from * 16, (to - from) * 16);
+    }
+    im.needsUpdate = true;
     if (grassField.instanceColor) grassField.instanceColor.needsUpdate = true;
   }
 
+  let grassRebuildCount = 0;
   function startGrassRebuild(px, pz) {
+    grassRebuildCount++;
     grassCenter.set(px, 0, pz);
     grassCursor = 0;
     grassPending = true;
   }
 
+  let grassChunkMs = 0, grassChunkMaxMs = 0;
   function stepGrassRebuild() {
     if (!grassPending) return;
-    const chunk = lowQuality ? 2200 : GRASS_N;
+    const chunk = lowQuality ? 1200 : 1500;
     const to = Math.min(GRASS_N, grassCursor + chunk);
+    const t0 = performance.now();
     placeGrassChunk(grassCursor, to, grassCenter.x, grassCenter.z);
+    grassChunkMs = performance.now() - t0;
+    if (grassChunkMs > grassChunkMaxMs) grassChunkMaxMs = grassChunkMs;
     grassCursor = to;
     if (grassCursor >= GRASS_N) grassPending = false;
   }
@@ -2040,7 +2051,7 @@ function createWorld(scene, opts = {}) {
     wispState.pos.addScaledVector(wispState.vel, dt * 3);
     wisp.position.copy(wispState.pos);
     // grass turf follows the player, rebuilt a slice per frame
-    if (Math.hypot(playerPos.x - grassCenter.x, playerPos.z - grassCenter.z) > 16) startGrassRebuild(playerPos.x, playerPos.z);
+    if (Math.hypot(playerPos.x - grassCenter.x, playerPos.z - grassCenter.z) > 20) startGrassRebuild(playerPos.x, playerPos.z);
     stepGrassRebuild();
     wispHalo.material.opacity = 0.6 + Math.sin(t * 4) * 0.15;
     // stars stay hidden in daylight
@@ -2075,6 +2086,10 @@ function createWorld(scene, opts = {}) {
 
   return {
     get grassCount() { return grassCount; },
+    get grassRebuilds() { return grassRebuildCount; },
+    get grassPending() { return grassPending; },
+    get grassChunkMs() { return grassChunkMs; },
+    get grassChunkMaxMs() { return grassChunkMaxMs; },
     group, islands, motes, spirits, shrine, sky, stars, sun, wisp,
     get clouds() { return clouds; },
     groundHeightAt, nearestMote, update, setPointScale, setProgress, reset, glowTex, playEnding, beacons, bells, openBellReward,
@@ -3466,7 +3481,7 @@ function perfSample(raw) {
   if (perfFrames < 90) return;
   perfAvg = (perfAcc / perfFrames) * 1000;
   perfAcc = 0; perfFrames = 0;
-  const cap = Math.min(window.devicePixelRatio || 1, qualityHigh ? 2 : 1);
+  const cap = Math.min(window.devicePixelRatio || 1, qualityHigh ? 1.5 : 1);
   if (perfAvg > 26 && prCurrent > 1.01) {
     prCurrent = Math.max(1, prCurrent - 0.25);
     renderer.setPixelRatio(prCurrent);
@@ -3481,6 +3496,51 @@ const perfQ = new URLSearchParams(location.search);
 const perfN = perfQ.has('perf') ? (parseInt(perfQ.get('perf')) || 150) : 0;
 let perfSamples = [], perfDone = false, perfT0 = 0;
 
+// ---- frame profiler: ?prof=1 collects real per-frame timings ----
+const NORENDER = /[?&]norender/.test(location.search);
+const PROF = /[?&]prof=/.test(location.search) ? { dt: [], js: [], render: [], step: [], worst: [], done: false } : null;
+function profPush(arr, v, cap) { if (arr.length < cap) arr.push(v); }
+function profReport() {
+  const p = PROF;
+  if (!p || p.done || p.dt.length < 60) return;
+  p.done = true;
+  const sortN = (a) => a.slice(20).sort((x, y) => x - y);
+  const stat = (a) => {
+    const s = sortN(a);
+    if (!s.length) return { avg: 0, med: 0, p95: 0, max: 0 };
+    return {
+      avg: s.reduce((x, y) => x + y, 0) / s.length,
+      med: s[Math.floor(s.length * 0.5)],
+      p95: s[Math.min(s.length - 1, Math.floor(s.length * 0.95))],
+      max: s[s.length - 1]
+    };
+  };
+  const d = stat(p.dt), js = stat(p.js), r = stat(p.render), st = stat(p.step);
+  const info = renderer.info.render;
+  const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const spikes = p.dt.filter(v => v > 33).length;
+  const heavy = p.worst.slice(0, 6).map(w => w.toFixed(0) + 'ms').join(' ');
+  window.__prof = {
+    frames: p.dt.length,
+    dtAvg: +d.avg.toFixed(2), dtMed: +d.med.toFixed(2), dtP95: +d.p95.toFixed(2), dtMax: +d.max.toFixed(2),
+    fpsAvg: +(1000 / d.avg).toFixed(1),
+    jsAvg: +js.avg.toFixed(2), jsP95: +js.p95.toFixed(2),
+    stepAvg: +st.avg.toFixed(2), stepP95: +st.p95.toFixed(2),
+    renderAvg: +r.avg.toFixed(2), renderP95: +r.p95.toFixed(2), renderMax: +r.max.toFixed(2),
+    spikes33: spikes, worst: heavy,
+    calls: info.calls, tris: info.triangles,
+    bufW: buf.x, bufY: buf.y, pr: +prCurrent.toFixed(2), dpr: +(window.devicePixelRatio || 1).toFixed(2),
+    grass: world.grassCount || 0, grassRebuilds: world.grassRebuilds || 0, grassPending: !!world.grassPending,
+    grassChunkMs: +(world.grassChunkMs || 0).toFixed(2), grassChunkMaxMs: +(world.grassChunkMaxMs || 0).toFixed(2),
+    shadows: renderer.shadowMap.enabled, aa: renderer.getContext().getContextAttributes().antialias
+  };
+  document.title = 'prof fps=' + window.__prof.fpsAvg + ' dtAvg=' + window.__prof.dtAvg +
+    ' p95=' + window.__prof.dtP95 + ' max=' + window.__prof.dtMax +
+    ' js=' + window.__prof.jsAvg + ' render=' + window.__prof.renderAvg +
+    ' calls=' + info.calls + ' buf=' + buf.x + 'x' + buf.y + ' pr=' + prCurrent.toFixed(2) +
+    ' grass=' + (world.grassCount || 0) + ' rb=' + (world.grassRebuilds || 0);
+}
+
 function tick() {
   requestAnimationFrame(tick);
   const frameT0 = performance.now();
@@ -3488,10 +3548,13 @@ function tick() {
   const dt = Math.min(0.1, raw);
   perfSample(raw);
   if (q.has('fps')) document.title = 'fps ' + (perfAvg ? (1000 / perfAvg).toFixed(0) : '?') + ' ms ' + perfAvg.toFixed(1) + ' pr ' + prCurrent.toFixed(2);
+  let profStepMs = 0;
   if (state.started && !state.paused) {
     const steps = Math.min(3, Math.max(1, Math.round(dt / FIXED)));
     const sub = dt / steps;
+    const profS0 = PROF ? performance.now() : 0;
     for (let i = 0; i < steps; i++) step(sub);
+    if (PROF) profStepMs = performance.now() - profS0;
   }
   else {
     // gentle idle camera on the intro screen
@@ -3510,7 +3573,20 @@ function tick() {
     camera.lookAt(c.x, c.y, c.z);
   }
   world.setPointScale?.(renderer.getDrawingBufferSize(_pointSize).y * 0.5 * camera.projectionMatrix.elements[5]);
-  renderer.render(scene, camera);
+  const profR0 = PROF ? performance.now() : 0;
+  if (!NORENDER) renderer.render(scene, camera);
+  if (PROF) {
+    try {
+    const t1 = performance.now();
+    profPush(PROF.dt, t1 - frameT0 + (state.started ? 0 : 0), 1200);
+    profPush(PROF.js, profR0 - frameT0, 1200);
+    profPush(PROF.render, t1 - profR0, 1200);
+    profPush(PROF.step, profStepMs, 1200);
+    if (t1 - frameT0 > 40 && PROF.worst.length < 20) PROF.worst.push(t1 - frameT0);
+    if (PROF.dt.length > 1) PROF.dt[PROF.dt.length - 1] = raw * 1000;
+    profReport();
+    } catch (e) { document.title = 'PROFERR ' + (e && e.message); }
+  }
   if (perfN && !perfDone && state.started) {
     perfSamples.push(performance.now() - frameT0);
     if (perfSamples.length >= perfN) {
@@ -3531,7 +3607,7 @@ function tick() {
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
-  prCurrent = Math.min(window.devicePixelRatio || 1, qualityHigh ? 2 : 1);
+  prCurrent = Math.min(window.devicePixelRatio || 1, qualityHigh ? 1.5 : 1);
   renderer.setPixelRatio(prCurrent);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;

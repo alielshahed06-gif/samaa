@@ -2131,6 +2131,26 @@ function shadowTexture() {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+
+
+// ---- run gait: keyframed curves over one leg cycle (u = 0 at foot contact) ----
+const TAU_ = Math.PI * 2;
+function gaitCurve(keys, u) {
+  const n = keys.length;
+  let i = 0;
+  while (i < n - 1 && u >= keys[i + 1][0]) i++;
+  const a = keys[i];
+  const b = keys[(i + 1) % n];
+  const u0 = a[0];
+  const u1 = b[0] > u0 ? b[0] : b[0] + 1;
+  let t = (u - u0) / (u1 - u0);
+  t = t < 0 ? 0 : (t > 1 ? 1 : t);
+  const sm = t * t * (3 - 2 * t);
+  return a[1] + (b[1] - a[1]) * sm;
+}
+const GAIT_THIGH = [[0.00, 0.46], [0.12, 0.16], [0.28, -0.26], [0.42, -0.40], [0.58, -0.04], [0.72, 0.50], [0.86, 0.56], [0.95, 0.52]];
+const GAIT_KNEE = [[0.00, 0.08], [0.10, 0.40], [0.22, 0.28], [0.34, 0.44], [0.46, 1.10], [0.58, 1.48], [0.72, 1.16], [0.86, 0.42], [0.95, 0.14]];
+const GAIT_FOOT = [[0.00, -0.10], [0.10, 0.06], [0.26, 0.44], [0.38, 0.28], [0.50, 0.02], [0.70, -0.20], [0.85, -0.06], [0.95, -0.08]];
 class SkyChild {
   constructor() {
     this.group = new THREE.Group();
@@ -2244,28 +2264,32 @@ class SkyChild {
     this.legs = [];
     this.knees = [];
     this.feet = [];
-    const thighGeo = new THREE.CapsuleGeometry(0.033, 0.20, 4, 10);
-    const shinGeo = new THREE.CapsuleGeometry(0.030, 0.19, 4, 10);
-    const footGeo = new THREE.BoxGeometry(0.062, 0.05, 0.135);
+    // legs: tapered thigh, knee ball, shin, and one rounded boot (no box feet)
+    const thighGeo = new THREE.CapsuleGeometry(0.048, 0.175, 6, 12);
+    const shinGeo = new THREE.CapsuleGeometry(0.037, 0.225, 6, 12);
+    const kneeGeo = new THREE.SphereGeometry(0.040, 12, 10);
+    const bootGeo = new THREE.SphereGeometry(1, 14, 10);
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group();
       pivot.position.set(0.052 * s, HIP_Y, 0);
       const th = new THREE.Mesh(thighGeo, skinMat);
-      th.position.y = -0.125;
+      th.position.y = -0.105;
       th.castShadow = true;
       pivot.add(th);
       const knee = new THREE.Group();
       knee.position.y = -0.25;
       pivot.add(knee);
+      const kneeBall = new THREE.Mesh(kneeGeo, skinMat);
+      kneeBall.castShadow = true;
+      kneeBall.scale.set(1.0, 0.85, 1.0);
+      knee.add(kneeBall);
       const sh = new THREE.Mesh(shinGeo, skinMat);
-      sh.position.y = -0.12;
+      sh.position.y = -0.175;
       sh.castShadow = true;
       knee.add(sh);
-      const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.10, 4, 10), bootMat);
-      boot.position.y = -0.30;
-      knee.add(boot);
-      const foot = new THREE.Mesh(footGeo, bootMat);
-      foot.position.set(0, -0.375, 0.032);
+      const foot = new THREE.Mesh(bootGeo, bootMat);
+      foot.position.set(0, -0.352, 0.036);
+      foot.scale.set(0.049, 0.042, 0.098);
       foot.castShadow = true;
       knee.add(foot);
       this.body.add(pivot);
@@ -2381,6 +2405,10 @@ class SkyChild {
   update(dt, s) {
     this.t += dt;
     const st = this.state;
+    if (typeof window !== 'undefined' && window.__POSE != null) {
+      st.phase = window.__POSE * TAU_;
+      s = Object.assign({}, s, { speed: 22, sprint: true, grounded: true, gliding: false });
+    }
     st.speed = s.speed || 0;
     st.grounded = !!s.grounded;
     st.gliding = !!s.gliding;
@@ -2392,7 +2420,7 @@ class SkyChild {
 
     const run = clamp(st.speed / (s.sprint ? 22.0 : 14.0), 0, 1);
     const airborne = !st.grounded;
-    st.phase += dt * (4.6 + run * (s.sprint ? 10.5 : 8.0)) * (airborne ? 0.3 : 1);
+    st.phase += dt * (TAU_ * (0.95 + run * 1.15)) * (airborne ? 0.3 : 1);
 
     // ---- target pose ----
     let legSwing = Math.sin(st.phase) * (0.22 + run * 0.95);
@@ -2449,10 +2477,37 @@ class SkyChild {
       this.body.rotation.z = damp(this.body.rotation.z, 0, 6, dt);
     }
 
+    // ---- grounded run/walk gait (keyframed), unless airborne, gliding or emoting ----
+    const posing = !airborne && !st.gliding && !st.emote && st.flap <= 0.001;
+    let gaitA = 0, gaitB = 0, gKneeA = 0, gKneeB = 0, gFootA = 0, gFootB = 0, hipTwist = 0, hipRoll = 0;
+    if (posing) {
+      const uA = ((st.phase / TAU_) % 1 + 1) % 1;
+      const uB = (uA + 0.5) % 1;
+      const amp = 0.55 + run * 0.55;
+      gaitA = gaitCurve(GAIT_THIGH, uA) * amp;
+      gaitB = gaitCurve(GAIT_THIGH, uB) * amp;
+      const kneeScale = 0.5 + run * 0.72;
+      gKneeA = gaitCurve(GAIT_KNEE, uA) * kneeScale;
+      gKneeB = gaitCurve(GAIT_KNEE, uB) * kneeScale;
+      const footScale = 0.55 + run * 0.6;
+      gFootA = gaitCurve(GAIT_FOOT, uA) * footScale;
+      gFootB = gaitCurve(GAIT_FOOT, uB) * footScale;
+      hipTwist = Math.sin(st.phase) * 0.10 * (0.3 + run);
+      hipRoll = Math.cos(st.phase) * 0.05 * (0.3 + run);
+      legSwing = gaitA;
+      legZ = 0.035;
+      bob = (0.5 - 0.5 * Math.cos(st.phase * 2)) * (0.018 + run * 0.055);
+    }
+
     // ---- apply with damping ----
-    const k = 13;
-    this.legs[0].rotation.x = damp(this.legs[0].rotation.x, legSwing, k, dt);
-    this.legs[1].rotation.x = damp(this.legs[1].rotation.x, -legSwing, k, dt);
+    const k = posing ? 26 : 14;
+    if (posing) {
+      this.legs[0].rotation.x = damp(this.legs[0].rotation.x, gaitA, k, dt);
+      this.legs[1].rotation.x = damp(this.legs[1].rotation.x, gaitB, k, dt);
+    } else {
+      this.legs[0].rotation.x = damp(this.legs[0].rotation.x, legSwing, 14, dt);
+      this.legs[1].rotation.x = damp(this.legs[1].rotation.x, -legSwing, 14, dt);
+    }
     this.legs[0].rotation.z = damp(this.legs[0].rotation.z, legZ, k, dt);
     this.legs[1].rotation.z = damp(this.legs[1].rotation.z, -legZ, k, dt);
     this.arms[0].rotation.x = damp(this.arms[0].rotation.x, armSwing, k, dt);
@@ -2465,6 +2520,9 @@ class SkyChild {
     if (!st.grounded) {
       kneeA = st.gliding ? 0.22 : 0.75;
       kneeB = st.gliding ? 0.34 : 0.35;
+    } else if (posing) {
+      kneeA = gKneeA;
+      kneeB = gKneeB;
     } else {
       kneeA = Math.max(0, Math.sin(st.phase + 1.5)) * (0.18 + run * 1.15);
       kneeB = Math.max(0, Math.sin(st.phase + 1.5 + Math.PI)) * (0.18 + run * 1.15);
@@ -2476,12 +2534,18 @@ class SkyChild {
     this.elbows[1].rotation.x = damp(this.elbows[1].rotation.x, elbowBend, k, dt);
 
     // foot roll: heel strike on the way forward, toe-off on the way back
-    const rollA = Math.sin(st.phase) * (0.25 + run * 0.85);
-    this.feet[0].rotation.x = damp(this.feet[0].rotation.x, -rollA, 16, dt);
-    this.feet[1].rotation.x = damp(this.feet[1].rotation.x, rollA, 16, dt);
+    if (posing) {
+      this.feet[0].rotation.x = damp(this.feet[0].rotation.x, gFootA, 22, dt);
+      this.feet[1].rotation.x = damp(this.feet[1].rotation.x, gFootB, 22, dt);
+    } else {
+      const rollA = Math.sin(st.phase) * (0.25 + run * 0.85);
+      this.feet[0].rotation.x = damp(this.feet[0].rotation.x, -rollA, 16, dt);
+      this.feet[1].rotation.x = damp(this.feet[1].rotation.x, rollA, 16, dt);
+    }
 
     st.lean = damp(st.lean, lean, 7, dt);
     this.body.rotation.x = st.lean;
+    this.body.rotation.y = damp(this.body.rotation.y, posing ? hipTwist : 0, 14, dt);
     this.body.position.y = damp(this.body.position.y, bob - st.squash * 0.16, 12, dt);
     const sq = 1 - st.squash * 0.11;
     this.body.scale.set(1 + st.squash * 0.08, sq, 1 + st.squash * 0.08);
@@ -3567,6 +3631,10 @@ function tick() {
       world.update(dt, state.time, cam.target, camera.position);
     }
   }
+  if (LEG_CAM) {
+    camera.position.set(P.pos.x + 1.15, P.pos.y + 0.40, P.pos.z + 0.12);
+    camera.lookAt(P.pos.x, P.pos.y + 0.26, P.pos.z);
+  }
   if (CLOUD_CAM) {
     const c = CLOUD_CAM;
     camera.position.set(c.x + c.w * 0.8, c.y + c.h * 0.1, c.z + c.w * 0.8);
@@ -3647,6 +3715,8 @@ if (loaded && (P.delivered > 0 || P.carried > 0)) {
 // debug / preview hooks (harmless in normal play)
 const q = new URLSearchParams(location.search);
 const CLOUD_CAM = q.has('cloudcam') ? (world.clouds[6] || world.clouds[0]) : null;
+const LEG_CAM = q.has('legcam');
+if (q.has('pose')) window.__POSE = parseFloat(q.get('pose'));
 if (q.has('dist')) cam.dist = clamp(parseFloat(q.get('dist')) || 8, 3, 16);
 if (q.has('pitch')) cam.pitch = clamp(parseFloat(q.get('pitch')) || 0.26, 0.02, 1.2);
 if (q.has('yaw')) { const yv = parseFloat(q.get('yaw')); cam.yaw = isFinite(yv) ? yv : Math.PI; }

@@ -1128,16 +1128,16 @@ function createWorld(scene, opts = {}) {
     const rr = mulberry32(91);
     ctx.clearRect(0, 0, 128, 128);
     ctx.lineCap = 'round';
-    for (let i = 0; i < 22; i++) {
-      const x0 = 16 + rr() * 96;
-      const h = 52 + rr() * 68;
+    for (let i = 0; i < 34; i++) {
+      const x0 = 12 + rr() * 104;
+      const h = 62 + rr() * 66;
       const bend = (rr() - 0.5) * 46;
       const g = ctx.createLinearGradient(0, 128, 0, 128 - h);
       g.addColorStop(0, 'rgba(136,190,96,1)');
       g.addColorStop(0.55, 'rgba(176,220,124,1)');
       g.addColorStop(1, 'rgba(228,244,186,1)');
       ctx.strokeStyle = g;
-      ctx.lineWidth = 2 + rr() * 2.4;
+      ctx.lineWidth = 1.5 + rr() * 2.1;
       ctx.beginPath();
       ctx.moveTo(x0, 128);
       ctx.quadraticCurveTo(x0 + bend * 0.35, 128 - h * 0.6, x0 + bend, 128 - h);
@@ -1166,7 +1166,7 @@ function createWorld(scene, opts = {}) {
     return g;
   })();
   const matGrassTuft = new THREE.MeshStandardMaterial({
-    map: grassTuftTexture(), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.95, metalness: 0,
+    map: grassTuftTexture(), alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.95, metalness: 0,
     emissive: 0x4e8a38, emissiveIntensity: 0.55
   });
 
@@ -1256,7 +1256,7 @@ function createWorld(scene, opts = {}) {
     for (let i = 0; i < GRASS_N; i++) {
       const a = rr() * TAU;
       const rad = Math.pow(rr(), 0.85) * GRASS_R;
-      grassSeeds.push({ a, rad, rot: rr() * TAU, sc: 0.10 + rr() * 0.13, tint: 0.84 + rr() * 0.34, lean: (rr() - 0.5) * 0.3 });
+      grassSeeds.push({ a, rad, rot: rr() * TAU, sc: 0.24 + rr() * 0.19, tint: 0.84 + rr() * 0.34, lean: (rr() - 0.5) * 0.3 });
     }
     const c = new THREE.Color();
     for (let i = 0; i < GRASS_N; i++) {
@@ -1290,7 +1290,7 @@ function createWorld(scene, opts = {}) {
       gE.set(g.lean, g.rot, g.lean * 0.5);
       gQ.setFromEuler(gE);
       gV.set(x, gy - 0.03, z);
-      gS.set(s * 1.5, s, s * 1.5);
+      gS.set(s * 1.25, s, s * 1.25);
       gM4.compose(gV, gQ, gS);
       grassField.setMatrixAt(i, gM4);
     }
@@ -1314,7 +1314,7 @@ function createWorld(scene, opts = {}) {
   let grassChunkMs = 0, grassChunkMaxMs = 0;
   function stepGrassRebuild() {
     if (!grassPending) return;
-    const chunk = lowQuality ? 1200 : 1500;
+    const chunk = lowQuality ? 1200 : 2000;
     const to = Math.min(GRASS_N, grassCursor + chunk);
     const t0 = performance.now();
     placeGrassChunk(grassCursor, to, grassCenter.x, grassCenter.z);
@@ -2051,7 +2051,7 @@ function createWorld(scene, opts = {}) {
     wispState.pos.addScaledVector(wispState.vel, dt * 3);
     wisp.position.copy(wispState.pos);
     // grass turf follows the player, rebuilt a slice per frame
-    if (Math.hypot(playerPos.x - grassCenter.x, playerPos.z - grassCenter.z) > 20) startGrassRebuild(playerPos.x, playerPos.z);
+    if (Math.hypot(playerPos.x - grassCenter.x, playerPos.z - grassCenter.z) > 16) startGrassRebuild(playerPos.x, playerPos.z);
     stepGrassRebuild();
     wispHalo.material.opacity = 0.6 + Math.sin(t * 4) * 0.15;
     // stars stay hidden in daylight
@@ -3393,14 +3393,22 @@ function step(dt) {
 
   const sprinting = P.grounded && (keys['shift'] || keys['shiftleft'] || keys['shiftright']);
   const targetSpeed = P.gliding ? 18.5 : (P.grounded ? (sprinting ? 22.0 : 14.0) : 11.0);
-  const accel = P.grounded ? 24 : (P.gliding ? 7.5 : 6.0);
+  // steering while flying has to answer as fast as it does on the ground
+  const accel = P.grounded ? 24 : (P.gliding ? 22 : 14);
   P.sprinting = sprinting;
   let desiredX = hasInput ? tmpF.x * targetSpeed : 0;
   let desiredZ = hasInput ? tmpF.z * targetSpeed : 0;
   if (P.gliding && !hasInput) {
-    // keep drifting forward while gliding, so flight reads as flight
-    desiredX = Math.sin(P.yaw) * 8.6;
-    desiredZ = Math.cos(P.yaw) * 8.6;
+    // hold the line he was already flying: keep the speed, keep the heading
+    const sp = Math.hypot(P.vel.x, P.vel.z);
+    const keep = Math.max(sp, 15.0);
+    if (sp > 1.5) {
+      desiredX = (P.vel.x / sp) * keep;
+      desiredZ = (P.vel.z / sp) * keep;
+    } else {
+      desiredX = Math.sin(P.yaw) * keep;
+      desiredZ = Math.cos(P.yaw) * keep;
+    }
   }
   P.vel.x = damp(P.vel.x, desiredX, accel, dt);
   P.vel.z = damp(P.vel.z, desiredZ, accel, dt);
@@ -3669,6 +3677,12 @@ function tick() {
         ' dpr=' + (window.devicePixelRatio || 1).toFixed(2);
     }
   }
+  if (STEER_DBG) {
+    const sp = Math.hypot(P.vel.x, P.vel.z);
+    document.title = 'steer sp=' + sp.toFixed(1) + ' hdg=' + (Math.atan2(P.vel.x, P.vel.z) * 57.3).toFixed(0) +
+      ' glide=' + (P.gliding ? 1 : 0) + ' gr=' + (P.grounded ? 1 : 0) + ' e=' + P.energy.toFixed(0) +
+      ' y=' + P.pos.y.toFixed(1);
+  }
   hudTick += dt;
   if (hudTick > 10) { hudTick = 0; if (state.started) save(); }
 }
@@ -3716,6 +3730,7 @@ if (loaded && (P.delivered > 0 || P.carried > 0)) {
 const q = new URLSearchParams(location.search);
 const CLOUD_CAM = q.has('cloudcam') ? (world.clouds[6] || world.clouds[0]) : null;
 const LEG_CAM = q.has('legcam');
+const STEER_DBG = q.has('steer');
 if (q.has('pose')) window.__POSE = parseFloat(q.get('pose'));
 if (q.has('dist')) cam.dist = clamp(parseFloat(q.get('dist')) || 8, 3, 16);
 if (q.has('pitch')) cam.pitch = clamp(parseFloat(q.get('pitch')) || 0.26, 0.02, 1.2);
